@@ -49,6 +49,64 @@ enum CallStackAction {
 ]
 
 
+enum TypeKind {
+	value [
+		RU.localizedName = "тип, хранимый по значению" ;
+		EN.localizedName = "value type" ;
+	],
+	pointer [
+		RU.localizedName = "тип, передаваемый по указателю" ;
+		EN.localizedName = "pointer type" ;
+	],
+	reference [
+		RU.localizedName = "ссылочный тип" ;
+		EN.localizedName = "reference type" ;
+	],
+} [
+	RU.localizedName = "представление типа в памяти" ;
+	EN.localizedName = "type memory representation" ;
+]
+
+enum MethodDispatchKind {
+	unknown [
+		RU.localizedName = "неизвестный способ диспетчеризации" ;
+		EN.localizedName = "unknown dispatch" ;
+	],
+	static [
+		RU.localizedName = "вызов свободной функции или статического метода" ;
+		EN.localizedName = "free function or static method call" ;
+	],
+	non_virtual [
+		RU.localizedName = "вызов невиртуального метода экземпляра" ;
+		EN.localizedName = "non-virtual instance method call" ;
+	],
+	virtual [
+		RU.localizedName = "вызов виртуального метода" ;
+		EN.localizedName = "virtual method call" ;
+	],
+} [
+	RU.localizedName = "способ диспетчеризации вызова" ;
+	EN.localizedName = "call dispatch kind" ;
+]
+
+enum ValueCategory {
+	unknown [
+		RU.localizedName = "неизвестная категория выражения" ;
+		EN.localizedName = "unknown value category" ;
+	],
+	lvalue [
+		RU.localizedName = "выражение, обозначающее объект (lvalue)" ;
+		EN.localizedName = "lvalue expression" ;
+	],
+	rvalue [
+		RU.localizedName = "выражение со значением или объектом для перемещения (rvalue)" ;
+		EN.localizedName = "rvalue expression" ;
+	],
+} [
+	RU.localizedName = "категория значения выражения" ;
+	EN.localizedName = "expression value category" ;
+]
+
 // -------- Правила предметной области --------
 
 class AbstractSpec {
@@ -143,6 +201,59 @@ class ASTEntity {
 } [
 	RU.localizedName = "сущность, связанная с AST" ;
 	EN.localizedName = "AST-related entity" ;
+]
+
+class Type : ASTEntity {
+	obj prop name: string ;
+	obj prop kind: TypeKind ;
+	obj prop is_abstract: bool ;
+	obj prop is_primitive: bool ;
+
+	rel hasParentType(Type) : partial ;
+	rel inheritedFrom(Type): transitive to hasParentType ;
+	rel hasDescendants(Type) : opposite to inheritedFrom ;
+
+	rel implicitlyCastsTo(Type) ;
+} [
+	RU.localizedName = "тип данных" ;
+	EN.localizedName = "type" ;
+]
+
+class CallArgument {
+	obj prop isDefault : bool ;
+	obj prop value_category: ValueCategory ;
+
+	rel hasType(Type) : {* -> 1};
+	rel isInSignature(CallSignature): opposite to CallSignature->hasArguments ;
+
+	rel directlyBeforeOf(CallArgument) : linear ;
+	rel directlyAfterOf(CallArgument) : opposite to directlyBeforeOf ;
+	rel beforeOf(CallArgument) : transitive to directlyBeforeOf ;
+	rel afterOf(CallArgument) : transitive to directlyAfterOf ;
+	rel isBetween(CallArgument, CallArgument) : between to beforeOf ;
+	rel isCloserToThan(CallArgument, CallArgument) : closer to beforeOf ;
+	rel isFurtherFromThan(CallArgument, CallArgument) : further to beforeOf ;
+} [
+	RU.localizedName = "аргумент вызова" ;
+	EN.localizedName = "call argument" ;
+]
+
+class CallSignature {
+	obj prop name : string ;
+	obj prop dispatch: MethodDispatchKind ; // unknown, если способ вызова ещё не установлен
+	obj prop requiredArgCount: int ;
+	obj prop totalArgCount: int ; // на случай аргументов по умолчанию
+
+	rel hasOwner(Type): {* -> 1} ; // может не принадлежать типу, тогда - функция, иначе - метод
+
+	rel hasReturnType(Type) : {* -> 1} ;
+	rel hasArguments(CallArgument): {* -> 1} ; // начало связного списка
+
+	rel belongsToProcedureBody(ConcreteConstruct): {* -> 1} ; // тело функции, в которую можно войти
+	rel belongsToCall(ConcreteConstruct): {* -> 1} ; // место вызова фактической сигнатуры; вместо связи с телом
+} [
+	RU.localizedName = "прототип вызова" ;
+	EN.localizedName = "call prototype signature" ;
 ]
 
 class SemanticValue {

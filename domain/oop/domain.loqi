@@ -106,6 +106,28 @@ enum TypeMatchingKind {
 	EN.localizedName = "type matching kind" ;
 ]
 
+enum MethodDispatchKind {
+	unknown [
+		RU.localizedName = "неизвестный способ диспетчеризации" ;
+		EN.localizedName = "unknown dispatch" ;
+	],
+	static [
+		RU.localizedName = "вызов свободной функции или статического метода" ;
+		EN.localizedName = "free function or static method call" ;
+	],
+	non_virtual [
+		RU.localizedName = "вызов невиртуального метода экземпляра" ;
+		EN.localizedName = "non-virtual instance method call" ;
+	],
+	virtual [
+		RU.localizedName = "вызов виртуального метода" ;
+		EN.localizedName = "virtual method call" ;
+	],
+} [
+	RU.localizedName = "способ диспетчеризации вызова" ;
+	EN.localizedName = "call dispatch kind" ;
+]
+
 // -------- Правила предметной области --------
 
 class AbstractSpec {
@@ -225,8 +247,27 @@ class Type : ASTEntity {
 	EN.localizedName = "type" ;
 ]
 
+enum ValueCategory {
+	unknown [
+		RU.localizedName = "неизвестная категория выражения" ;
+		EN.localizedName = "unknown value category" ;
+	],
+	lvalue [
+		RU.localizedName = "выражение, обозначающее объект (lvalue)" ;
+		EN.localizedName = "lvalue expression" ;
+	],
+	rvalue [
+		RU.localizedName = "выражение со значением или объектом для перемещения (rvalue)" ;
+		EN.localizedName = "rvalue expression" ;
+	],
+} [
+	RU.localizedName = "категория значения выражения" ;
+	EN.localizedName = "expression value category" ;
+]
+
 class CallArgument {
 	obj prop isDefault : bool ;
+	obj prop value_category: ValueCategory ;
 
 	rel hasType(Type) : {* -> 1};
 	rel isInSignature(CallSignature): opposite to CallSignature->hasArguments ;
@@ -245,7 +286,7 @@ class CallArgument {
 
 class CallSignature {
 	obj prop name : string ;
-	obj prop staticDispatch: bool ;
+	obj prop dispatch: MethodDispatchKind ; // unknown, если способ вызова ещё не установлен
 	obj prop requiredArgCount: int ;
 	obj prop totalArgCount: int ; // на случай аргументов по умолчанию
 
@@ -254,8 +295,8 @@ class CallSignature {
 	rel hasReturnType(Type) : {* -> 1} ;
 	rel hasArguments(CallArgument): {* -> 1} ; // начало связного списка
 
-	rel belongsToFunctionBody(ConcreteConstruct): {* -> 1} ; // тело функции, в которую можно войти
-	rel belongsToCall(ConcreteConstruct) ; // вызовы, которые имеют данную сигнатуру
+	rel belongsToProcedureBody(ConcreteConstruct): {* -> 1} ; // тело функции, в которую можно войти
+	rel belongsToCall(ConcreteConstruct): {* -> 1} ; // место вызова фактической сигнатуры; вместо связи с телом
 } [
 	RU.localizedName = "прототип вызова" ;
 	EN.localizedName = "call prototype signature" ;

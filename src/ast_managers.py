@@ -25,12 +25,30 @@ type DeclarationElement = (
     Declaration | tuple[Declaration, dict[InnerLevelKey, list["DeclarationElement"]]]
 )
 type DeclarationContainer = dict[TopLevelKey, list[DeclarationElement]]
+type ProcedureKey = tuple[str | None, str | None, tuple[str, ...]]
 
 node_type_hierarchy: JSON | None = None
 
 _LEGACY_PROGRAM_ENTRY_POINT_REFERENCE_FIELDS = frozenset(
     {"entry_point_node", "main_class"}
 )
+
+
+def ast_type_name(node: Node, *, ignore_const: bool = False) -> str:
+    """Сохранить имя, размер, знаковость, указатели, ссылки и const в ключе типа."""
+    if node["type"] in {"pointer_type", "reference_type"}:
+        target = node.get("target_type")
+        if not isinstance(target, dict):
+            return ""
+        suffix = "*" if node["type"] == "pointer_type" else "&"
+        name = ast_type_name(cast(Node, target)) + suffix
+        return name + (" const" if node.get("is_const") and not ignore_const else "")
+    name = node.get("name")
+    if isinstance(name, dict):
+        name = name.get("repr_name") or name.get("name")
+    if not isinstance(name, str) or not name:
+        name = f"{node['type']}:{node.get('size')}:{node.get('unsigned')}"
+    return ("const " if node.get("is_const") and not ignore_const else "") + name
 
 
 @runtime_checkable
@@ -470,22 +488,299 @@ class CodeManager:
         return dict(self._declarations.get("functions", []))  # type: ignore
 
     def program_procedure_definition(self, call_id: int) -> Node | None:
-        """Определение процедуры (пока только функции) из кода программы, которую вызывает узел ``call_id``."""
+        """Найти доступное в текущем AST тело вызываемой функции или метода."""
         path = self.ast.get_path(call_id)
-        if path is None or not path.instanceof("function_call") or path.instanceof("method_call"):
+        if path is None or not path.instanceof("function_call"):
             return None
-        function = (self.get_node_by_id(call_id) or {}).get("function")
-        if not isinstance(function, dict):
+        call = self.get_node_by_id(call_id)
+        if call is None:
             return None
-        name = function.get("name") or function.get("repr_name")
-        declaration_id = self.user_defined_function_names.get(name) if isinstance(name, str) else None
-        if declaration_id is None:
+        resolved_id = call.get("resolved_declaration_id")
+        if isinstance(resolved_id, int):
+            return self._procedure_definition_by_id(resolved_id)
+        callee = call.get("method_name") or call.get("function")
+        owner = self.call_owner_type(call_id)
+        name = self._scope_node_name(
+            callee.get("member")
+            if owner is not None
+            and isinstance(callee, dict)
+            and callee.get("type") == "qualified_identifier"
+            else callee
+        )
+        if name is None:
             return None
-        # В C++ таблица областей видимости даёт само определение, в Python и Java -
-        # объявление внутри определения.
-        for candidate in (self.get_node_by_id(declaration_id), self.ast.get_parent_of(declaration_id)):
-            if isinstance(candidate, dict) and candidate.get("type") == "function_definition":
-                return cast(Node, candidate)
+        pending = [self._scope_node_name(owner.get("name"))] if owner else []
+        visited: set[str] = set()
+        nodes = tuple(self.nodes_cache.values())
+        while pending:
+            candidates: dict[ProcedureKey, list[Node]] = {}
+            parents: list[str | None] = []
+            found_name = False
+            for owner_name in pending:
+                if owner_name is None or owner_name in visited:
+                    continue
+                visited.add(owner_name)
+                for node in nodes:
+                    owner_ref = node.get("owner_ref")
+                    if (
+                        node["type"] == "method_declaration"
+                        and isinstance(owner_ref, dict)
+                        and self._scope_node_name(owner_ref.get("name")) == owner_name
+                        and self._scope_node_name(node.get("name")) == name
+                    ):
+                        found_name = True
+                        arguments = node.get("arguments", [])
+                        actual = call.get("arguments", [])
+                        if isinstance(arguments, list) and isinstance(actual, list):
+                            required = sum(
+                                not isinstance(arg, dict) or arg.get("initial") is None
+                                for arg in arguments
+                            )
+                            if required <= len(actual) <= len(arguments):
+                                candidates.setdefault(
+                                    self.procedure_key(node), []
+                                ).append(node)
+                    type_node = node.get("type_node")
+                    if (
+                        isinstance(type_node, dict)
+                        and self._scope_node_name(type_node.get("name")) == owner_name
+                    ):
+                        parent_types = node.get("parents", [])
+                        if isinstance(parent_types, list):
+                            parents.extend(
+                                self._scope_node_name(parent.get("name"))
+                                for parent in parent_types
+                                if isinstance(parent, dict)
+                            )
+            if found_name:
+                # До TPG-связывания неоднозначную перегрузку не выбираем произвольно.
+                if len(candidates) != 1:
+                    return None
+                definitions = {
+                    definition["id"]: definition
+                    for candidate in next(iter(candidates.values()))
+                    if (definition := self._procedure_definition_by_id(candidate["id"]))
+                    is not None
+                }
+                return (
+                    next(iter(definitions.values())) if len(definitions) == 1 else None
+                )
+            pending = parents
+        if path.instanceof("method_call"):
+            return None
+        declaration_id = self.user_defined_function_names.get(name)
+        return (
+            self._procedure_definition_by_id(declaration_id)
+            if declaration_id is not None
+            else None
+        )
+
+    def _procedure_definition_by_id(self, declaration_id: int) -> Node | None:
+        """Проверить, что определение и его тело входят в структурный AST фрагмента."""
+        for candidate in (
+            self.get_node_by_id(declaration_id),
+            self.ast.get_parent_of(declaration_id),
+        ):
+            if candidate is None or candidate["type"] not in {
+                "function_definition",
+                "method_definition",
+            }:
+                continue
+            body = candidate.get("body")
+            if (
+                isinstance(body, dict)
+                and isinstance(body_id := body.get("id"), int)
+                and self.get_node_by_id(body_id) is not None
+            ):
+                return candidate
+        declaration = self.get_node_by_id(declaration_id)
+        if declaration is None or declaration["type"] not in {
+            "function_declaration",
+            "method_declaration",
+        }:
+            return None
+        # В C++ прототип и определение могут содержать разные узлы объявления.
+        key = self.procedure_key(declaration)
+        definitions = []
+        for node in self.nodes_cache.values():
+            declared = node.get("declaration")
+            body = node.get("body")
+            if (
+                node["type"] in {"function_definition", "method_definition"}
+                and isinstance(declared, dict)
+                and self.procedure_key(cast(Node, declared)) == key
+                and isinstance(body, dict)
+                and isinstance(body_id := body.get("id"), int)
+                and self.get_node_by_id(body_id) is not None
+            ):
+                definitions.append(node)
+        return definitions[0] if len(definitions) == 1 else None
+
+    def procedure_key(self, declaration: Node) -> ProcedureKey:
+        """Сопоставить прототип с определением по владельцу, имени и типам параметров."""
+        owner = self.procedure_owner_type(declaration)
+        arguments = declaration.get("arguments", [])
+        parameter_types = (
+            tuple(
+                ast_type_name(
+                    cast(Node, target),
+                    ignore_const=self.language == "c++"
+                    and target.get("type") != "reference_type",
+                )
+                if isinstance(target := arg.get("target_type"), dict)
+                else "unknown"
+                for arg in arguments
+                if isinstance(arg, dict)
+            )
+            if isinstance(arguments, list)
+            else ()
+        )
+        return (
+            CodeManager._scope_node_name(owner.get("name"))
+            if isinstance(owner, dict)
+            else None,
+            self.procedure_name(declaration),
+            parameter_types,
+        )
+
+    def procedure_owner_type(self, declaration: Node) -> Node | None:
+        """Найти класс-владелец, включая определение C++ вида A::method вне класса."""
+        owner = declaration.get("owner_ref")
+        if isinstance(owner, dict):
+            return cast(Node, owner)
+        name = declaration.get("name")
+        if isinstance(name, dict) and name.get("type") == "qualified_identifier":
+            scope_name = self._scope_node_name(name.get("scope"))
+            for candidate in self.nodes_cache.values():
+                type_node = candidate.get("type_node")
+                if (
+                    isinstance(type_node, dict)
+                    and self._scope_node_name(type_node.get("name")) == scope_name
+                ):
+                    return cast(Node, type_node)
+        return None
+
+    def procedure_name(self, declaration: Node) -> str | None:
+        """Прочитать имя метода без квалификатора класса-владельца."""
+        name = declaration.get("name")
+        if (
+            isinstance(name, dict)
+            and name.get("type") == "qualified_identifier"
+            and self.procedure_owner_type(declaration) is not None
+        ):
+            name = name.get("member")
+        return self._scope_node_name(name)
+
+    def call_owner_type(self, call_id: int) -> Node | None:
+        """Получить статический тип явного либо неявного получателя вызова."""
+        call = self.get_node_by_id(call_id)
+        if call is None:
+            return None
+        receiver = call.get("receiver")
+        if isinstance(receiver, dict) and isinstance(
+            receiver_id := receiver.get("id"), int
+        ):
+            type_node = self.expression_type_node(receiver_id)
+        else:
+            type_node = None
+            callee = call.get("function")
+            scope = callee.get("scope") if isinstance(callee, dict) else None
+            if isinstance(scope, dict) and isinstance(scope_id := scope.get("id"), int):
+                type_node = self.expression_type_node(scope_id)
+            path = self.ast.get_path(call_id)
+            while path is not None and type_node is None:
+                node = self.get_node_by_id(path.id)
+                declaration = node.get("declaration") if node else None
+                if (
+                    isinstance(declaration, dict)
+                    and (owner := self.procedure_owner_type(cast(Node, declaration)))
+                    is not None
+                ):
+                    type_node = owner
+                    break
+                path = path.parent
+        while type_node is not None and type_node["type"] in {
+            "pointer_type",
+            "reference_type",
+        }:
+            target = type_node.get("target_type")
+            type_node = cast(Node, target) if isinstance(target, dict) else None
+        return type_node
+
+    def expression_type_node(self, ast_id: int) -> Node | None:
+        """Найти сохранённый AST-тип выражения по объявлениям и области видимости."""
+        node = self.get_node_by_id(ast_id)
+        if node is None:
+            return None
+        for field in ("target_type", "real_type"):
+            target = node.get(field)
+            if isinstance(target, dict) and isinstance(target.get("type"), str):
+                return cast(Node, target)
+        if node["type"] in {"function_call", "method_call"}:
+            declaration_id = node.get("resolved_declaration_id")
+            declaration = (
+                self.get_node_by_id(declaration_id)
+                if isinstance(declaration_id, int)
+                else None
+            )
+            if declaration is None:
+                definition = self.program_procedure_definition(ast_id)
+                declaration = definition.get("declaration") if definition else None
+            result = (
+                declaration.get("return_type")
+                if isinstance(declaration, dict)
+                else None
+            )
+            return cast(Node, result) if isinstance(result, dict) else None
+        if node["type"] == "parenthesized_expression":
+            inner = node.get("expression")
+            if isinstance(inner, dict) and isinstance(inner_id := inner.get("id"), int):
+                return self.expression_type_node(inner_id)
+            return None
+        if node["type"] == "self_reference":
+            return self.call_owner_type(ast_id)
+        if node["type"] not in {
+            "identifier",
+            "qualified_identifier",
+            "scoped_identifier",
+        }:
+            return None
+        name = self._scope_node_name(node)
+        scope_table = self.source_map.get(
+            "origin_scope_table", self.source_map["render_scope_table"]
+        )
+        path = self.ast.get_path(ast_id)
+        while path is not None:
+            for scope in scope_table["scopes"]:
+                if scope.get("owner_ast_id") == path.id:
+                    for variable in scope["variables"]:
+                        if variable.get("name") == name:
+                            return variable["type_ref"]
+            ancestor = self.get_node_by_id(path.id)
+            declaration = ancestor.get("declaration") if ancestor else None
+            arguments = (
+                declaration.get("arguments", [])
+                if isinstance(declaration, dict)
+                else []
+            )
+            if isinstance(arguments, list):
+                for argument in arguments:
+                    if isinstance(argument, dict) and argument.get("name") == name:
+                        target = argument.get("target_type")
+                        return cast(Node, target) if isinstance(target, dict) else None
+            path = path.parent
+        for scope in scope_table["scopes"]:
+            if scope.get("parent_id") is None:
+                for variable in scope["variables"]:
+                    if variable.get("name") == name:
+                        return variable["type_ref"]
+        for declaration in self.nodes_cache.values():
+            type_node = declaration.get("type_node")
+            if (
+                isinstance(type_node, dict)
+                and self._scope_node_name(type_node.get("name")) == name
+            ):
+                return cast(Node, type_node)
         return None
 
     @property
@@ -742,6 +1037,8 @@ class CodeManager:
 
     @staticmethod
     def _scope_node_name(node: Any) -> str | None:
+        if isinstance(node, str):
+            return node or None
         if not isinstance(node, dict):
             return None
         identifier = node.get("identifier")
@@ -750,6 +1047,9 @@ class CodeManager:
         repr_name = node.get("repr_name")
         if isinstance(repr_name, str) and repr_name:
             return repr_name
+        name = node.get("name")
+        if isinstance(name, str) and name:
+            return name
         return None
 
     def _append_global_declaration(self, name: str, ast_id: int) -> None:

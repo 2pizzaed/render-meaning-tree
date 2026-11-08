@@ -1,0 +1,101 @@
+// Java: widening primitive conversions (JLS 5.1.2).
+// Boxing/unboxing and value-dependent narrowing of constants are not represented.
+// https://docs.oracle.com/javase/specs/jls/se25/html/jls-5.html#jls-5.1.2
+
+obj type_bool : Type {
+	name = "boolean" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+}
+
+obj type_byte : Type {
+	name = "byte" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_short) ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+}
+
+obj type_short : Type {
+	name = "short" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+}
+
+obj type_char : Type {
+	name = "char" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+}
+
+obj type_int : Type {
+	name = "int" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+}
+
+obj type_long : Type {
+	name = "long" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+}
+
+obj type_float : Type {
+	name = "float" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_double) ;
+}
+
+obj type_double : Type {
+	name = "double" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+}
+
+obj type_void : Type {
+	name = "void" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = false ;
+}
+
+obj type_object : Type {
+	name = "Object" ;
+	kind = TypeKind:reference ;
+	is_abstract = false ;
+	is_primitive = false ;
+}
+
+obj type_string : Type {
+	name = "String" ;
+	kind = TypeKind:reference ;
+	is_abstract = false ;
+	is_primitive = false ;
+	hasParentType(type_object) ;
+	implicitlyCastsTo(type_object) ;
+}

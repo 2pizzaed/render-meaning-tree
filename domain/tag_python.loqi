@@ -1,0 +1,71 @@
+// Python: built-in types are classes, not primitive value types.
+// Numeric edges describe widening in mixed arithmetic, not argument conversion at function entry.
+// Truth-value testing is not a conversion edge to bool.
+// https://docs.python.org/3.14/library/stdtypes.html#numeric-types-int-float-complex
+
+obj type_object : Type {
+	name = "object" ;
+	kind = TypeKind:reference ;
+	is_abstract = false ;
+	is_primitive = false ;
+}
+
+obj type_bool : Type {
+	name = "bool" ;
+	kind = TypeKind:reference ;
+	is_abstract = false ;
+	is_primitive = false ;
+	hasParentType(type_int) ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_complex) ;
+	implicitlyCastsTo(type_object) ;
+}
+
+obj type_int : Type {
+	name = "int" ;
+	kind = TypeKind:reference ;
+	is_abstract = false ;
+	is_primitive = false ;
+	hasParentType(type_object) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_complex) ;
+	implicitlyCastsTo(type_object) ;
+}
+
+obj type_float : Type {
+	name = "float" ;
+	kind = TypeKind:reference ;
+	is_abstract = false ;
+	is_primitive = false ;
+	hasParentType(type_object) ;
+	implicitlyCastsTo(type_complex) ;
+	implicitlyCastsTo(type_object) ;
+}
+
+obj type_complex : Type {
+	name = "complex" ;
+	kind = TypeKind:reference ;
+	is_abstract = false ;
+	is_primitive = false ;
+	hasParentType(type_object) ;
+	implicitlyCastsTo(type_object) ;
+}
+
+obj type_string : Type {
+	name = "str" ;
+	kind = TypeKind:reference ;
+	is_abstract = false ;
+	is_primitive = false ;
+	hasParentType(type_object) ;
+	implicitlyCastsTo(type_object) ;
+}
+
+obj type_none : Type {
+	name = "NoneType" ;
+	kind = TypeKind:reference ;
+	is_abstract = false ;
+	is_primitive = false ;
+	hasParentType(type_object) ;
+	implicitlyCastsTo(type_object) ;
+}

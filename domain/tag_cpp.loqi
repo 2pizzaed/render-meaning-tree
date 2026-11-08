@@ -1,0 +1,496 @@
+// C++: standard arithmetic conversions, including narrowing conversions.
+// Edges describe type-level availability; conversion ranks, list-initialization restrictions,
+// value ranges and platform-dependent widths are not represented.
+// https://eel.is/c++draft/conv.integral
+// https://eel.is/c++draft/conv.double
+// https://eel.is/c++draft/conv.fpint
+// https://eel.is/c++draft/conv.bool
+
+obj type_bool : Type {
+	name = "bool" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_char) ;
+	implicitlyCastsTo(type_signed_char) ;
+	implicitlyCastsTo(type_unsigned_char) ;
+	implicitlyCastsTo(type_wchar) ;
+	implicitlyCastsTo(type_char8) ;
+	implicitlyCastsTo(type_char16) ;
+	implicitlyCastsTo(type_char32) ;
+	implicitlyCastsTo(type_short) ;
+	implicitlyCastsTo(type_unsigned_short) ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_unsigned_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_unsigned_long) ;
+	implicitlyCastsTo(type_long_long) ;
+	implicitlyCastsTo(type_unsigned_long_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+	implicitlyCastsTo(type_long_double) ;
+}
+
+obj type_char : Type {
+	name = "char" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_bool) ;
+	implicitlyCastsTo(type_signed_char) ;
+	implicitlyCastsTo(type_unsigned_char) ;
+	implicitlyCastsTo(type_wchar) ;
+	implicitlyCastsTo(type_char8) ;
+	implicitlyCastsTo(type_char16) ;
+	implicitlyCastsTo(type_char32) ;
+	implicitlyCastsTo(type_short) ;
+	implicitlyCastsTo(type_unsigned_short) ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_unsigned_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_unsigned_long) ;
+	implicitlyCastsTo(type_long_long) ;
+	implicitlyCastsTo(type_unsigned_long_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+	implicitlyCastsTo(type_long_double) ;
+}
+
+obj type_signed_char : Type {
+	name = "signed char" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_bool) ;
+	implicitlyCastsTo(type_char) ;
+	implicitlyCastsTo(type_unsigned_char) ;
+	implicitlyCastsTo(type_wchar) ;
+	implicitlyCastsTo(type_char8) ;
+	implicitlyCastsTo(type_char16) ;
+	implicitlyCastsTo(type_char32) ;
+	implicitlyCastsTo(type_short) ;
+	implicitlyCastsTo(type_unsigned_short) ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_unsigned_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_unsigned_long) ;
+	implicitlyCastsTo(type_long_long) ;
+	implicitlyCastsTo(type_unsigned_long_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+	implicitlyCastsTo(type_long_double) ;
+}
+
+obj type_unsigned_char : Type {
+	name = "unsigned char" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_bool) ;
+	implicitlyCastsTo(type_char) ;
+	implicitlyCastsTo(type_signed_char) ;
+	implicitlyCastsTo(type_wchar) ;
+	implicitlyCastsTo(type_char8) ;
+	implicitlyCastsTo(type_char16) ;
+	implicitlyCastsTo(type_char32) ;
+	implicitlyCastsTo(type_short) ;
+	implicitlyCastsTo(type_unsigned_short) ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_unsigned_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_unsigned_long) ;
+	implicitlyCastsTo(type_long_long) ;
+	implicitlyCastsTo(type_unsigned_long_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+	implicitlyCastsTo(type_long_double) ;
+}
+
+obj type_wchar : Type {
+	name = "wchar_t" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_bool) ;
+	implicitlyCastsTo(type_char) ;
+	implicitlyCastsTo(type_signed_char) ;
+	implicitlyCastsTo(type_unsigned_char) ;
+	implicitlyCastsTo(type_char8) ;
+	implicitlyCastsTo(type_char16) ;
+	implicitlyCastsTo(type_char32) ;
+	implicitlyCastsTo(type_short) ;
+	implicitlyCastsTo(type_unsigned_short) ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_unsigned_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_unsigned_long) ;
+	implicitlyCastsTo(type_long_long) ;
+	implicitlyCastsTo(type_unsigned_long_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+	implicitlyCastsTo(type_long_double) ;
+}
+
+obj type_char8 : Type {
+	name = "char8_t" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_bool) ;
+	implicitlyCastsTo(type_char) ;
+	implicitlyCastsTo(type_signed_char) ;
+	implicitlyCastsTo(type_unsigned_char) ;
+	implicitlyCastsTo(type_wchar) ;
+	implicitlyCastsTo(type_char16) ;
+	implicitlyCastsTo(type_char32) ;
+	implicitlyCastsTo(type_short) ;
+	implicitlyCastsTo(type_unsigned_short) ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_unsigned_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_unsigned_long) ;
+	implicitlyCastsTo(type_long_long) ;
+	implicitlyCastsTo(type_unsigned_long_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+	implicitlyCastsTo(type_long_double) ;
+}
+
+obj type_char16 : Type {
+	name = "char16_t" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_bool) ;
+	implicitlyCastsTo(type_char) ;
+	implicitlyCastsTo(type_signed_char) ;
+	implicitlyCastsTo(type_unsigned_char) ;
+	implicitlyCastsTo(type_wchar) ;
+	implicitlyCastsTo(type_char8) ;
+	implicitlyCastsTo(type_char32) ;
+	implicitlyCastsTo(type_short) ;
+	implicitlyCastsTo(type_unsigned_short) ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_unsigned_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_unsigned_long) ;
+	implicitlyCastsTo(type_long_long) ;
+	implicitlyCastsTo(type_unsigned_long_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+	implicitlyCastsTo(type_long_double) ;
+}
+
+obj type_char32 : Type {
+	name = "char32_t" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_bool) ;
+	implicitlyCastsTo(type_char) ;
+	implicitlyCastsTo(type_signed_char) ;
+	implicitlyCastsTo(type_unsigned_char) ;
+	implicitlyCastsTo(type_wchar) ;
+	implicitlyCastsTo(type_char8) ;
+	implicitlyCastsTo(type_char16) ;
+	implicitlyCastsTo(type_short) ;
+	implicitlyCastsTo(type_unsigned_short) ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_unsigned_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_unsigned_long) ;
+	implicitlyCastsTo(type_long_long) ;
+	implicitlyCastsTo(type_unsigned_long_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+	implicitlyCastsTo(type_long_double) ;
+}
+
+obj type_short : Type {
+	name = "short" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_bool) ;
+	implicitlyCastsTo(type_char) ;
+	implicitlyCastsTo(type_signed_char) ;
+	implicitlyCastsTo(type_unsigned_char) ;
+	implicitlyCastsTo(type_wchar) ;
+	implicitlyCastsTo(type_char8) ;
+	implicitlyCastsTo(type_char16) ;
+	implicitlyCastsTo(type_char32) ;
+	implicitlyCastsTo(type_unsigned_short) ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_unsigned_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_unsigned_long) ;
+	implicitlyCastsTo(type_long_long) ;
+	implicitlyCastsTo(type_unsigned_long_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+	implicitlyCastsTo(type_long_double) ;
+}
+
+obj type_unsigned_short : Type {
+	name = "unsigned short" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_bool) ;
+	implicitlyCastsTo(type_char) ;
+	implicitlyCastsTo(type_signed_char) ;
+	implicitlyCastsTo(type_unsigned_char) ;
+	implicitlyCastsTo(type_wchar) ;
+	implicitlyCastsTo(type_char8) ;
+	implicitlyCastsTo(type_char16) ;
+	implicitlyCastsTo(type_char32) ;
+	implicitlyCastsTo(type_short) ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_unsigned_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_unsigned_long) ;
+	implicitlyCastsTo(type_long_long) ;
+	implicitlyCastsTo(type_unsigned_long_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+	implicitlyCastsTo(type_long_double) ;
+}
+
+obj type_int : Type {
+	name = "int" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_bool) ;
+	implicitlyCastsTo(type_char) ;
+	implicitlyCastsTo(type_signed_char) ;
+	implicitlyCastsTo(type_unsigned_char) ;
+	implicitlyCastsTo(type_wchar) ;
+	implicitlyCastsTo(type_char8) ;
+	implicitlyCastsTo(type_char16) ;
+	implicitlyCastsTo(type_char32) ;
+	implicitlyCastsTo(type_short) ;
+	implicitlyCastsTo(type_unsigned_short) ;
+	implicitlyCastsTo(type_unsigned_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_unsigned_long) ;
+	implicitlyCastsTo(type_long_long) ;
+	implicitlyCastsTo(type_unsigned_long_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+	implicitlyCastsTo(type_long_double) ;
+}
+
+obj type_unsigned_int : Type {
+	name = "unsigned int" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_bool) ;
+	implicitlyCastsTo(type_char) ;
+	implicitlyCastsTo(type_signed_char) ;
+	implicitlyCastsTo(type_unsigned_char) ;
+	implicitlyCastsTo(type_wchar) ;
+	implicitlyCastsTo(type_char8) ;
+	implicitlyCastsTo(type_char16) ;
+	implicitlyCastsTo(type_char32) ;
+	implicitlyCastsTo(type_short) ;
+	implicitlyCastsTo(type_unsigned_short) ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_unsigned_long) ;
+	implicitlyCastsTo(type_long_long) ;
+	implicitlyCastsTo(type_unsigned_long_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+	implicitlyCastsTo(type_long_double) ;
+}
+
+obj type_long : Type {
+	name = "long" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_bool) ;
+	implicitlyCastsTo(type_char) ;
+	implicitlyCastsTo(type_signed_char) ;
+	implicitlyCastsTo(type_unsigned_char) ;
+	implicitlyCastsTo(type_wchar) ;
+	implicitlyCastsTo(type_char8) ;
+	implicitlyCastsTo(type_char16) ;
+	implicitlyCastsTo(type_char32) ;
+	implicitlyCastsTo(type_short) ;
+	implicitlyCastsTo(type_unsigned_short) ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_unsigned_int) ;
+	implicitlyCastsTo(type_unsigned_long) ;
+	implicitlyCastsTo(type_long_long) ;
+	implicitlyCastsTo(type_unsigned_long_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+	implicitlyCastsTo(type_long_double) ;
+}
+
+obj type_unsigned_long : Type {
+	name = "unsigned long" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_bool) ;
+	implicitlyCastsTo(type_char) ;
+	implicitlyCastsTo(type_signed_char) ;
+	implicitlyCastsTo(type_unsigned_char) ;
+	implicitlyCastsTo(type_wchar) ;
+	implicitlyCastsTo(type_char8) ;
+	implicitlyCastsTo(type_char16) ;
+	implicitlyCastsTo(type_char32) ;
+	implicitlyCastsTo(type_short) ;
+	implicitlyCastsTo(type_unsigned_short) ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_unsigned_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_long_long) ;
+	implicitlyCastsTo(type_unsigned_long_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+	implicitlyCastsTo(type_long_double) ;
+}
+
+obj type_long_long : Type {
+	name = "long long" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_bool) ;
+	implicitlyCastsTo(type_char) ;
+	implicitlyCastsTo(type_signed_char) ;
+	implicitlyCastsTo(type_unsigned_char) ;
+	implicitlyCastsTo(type_wchar) ;
+	implicitlyCastsTo(type_char8) ;
+	implicitlyCastsTo(type_char16) ;
+	implicitlyCastsTo(type_char32) ;
+	implicitlyCastsTo(type_short) ;
+	implicitlyCastsTo(type_unsigned_short) ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_unsigned_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_unsigned_long) ;
+	implicitlyCastsTo(type_unsigned_long_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+	implicitlyCastsTo(type_long_double) ;
+}
+
+obj type_unsigned_long_long : Type {
+	name = "unsigned long long" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_bool) ;
+	implicitlyCastsTo(type_char) ;
+	implicitlyCastsTo(type_signed_char) ;
+	implicitlyCastsTo(type_unsigned_char) ;
+	implicitlyCastsTo(type_wchar) ;
+	implicitlyCastsTo(type_char8) ;
+	implicitlyCastsTo(type_char16) ;
+	implicitlyCastsTo(type_char32) ;
+	implicitlyCastsTo(type_short) ;
+	implicitlyCastsTo(type_unsigned_short) ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_unsigned_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_unsigned_long) ;
+	implicitlyCastsTo(type_long_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+	implicitlyCastsTo(type_long_double) ;
+}
+
+obj type_float : Type {
+	name = "float" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_bool) ;
+	implicitlyCastsTo(type_char) ;
+	implicitlyCastsTo(type_signed_char) ;
+	implicitlyCastsTo(type_unsigned_char) ;
+	implicitlyCastsTo(type_wchar) ;
+	implicitlyCastsTo(type_char8) ;
+	implicitlyCastsTo(type_char16) ;
+	implicitlyCastsTo(type_char32) ;
+	implicitlyCastsTo(type_short) ;
+	implicitlyCastsTo(type_unsigned_short) ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_unsigned_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_unsigned_long) ;
+	implicitlyCastsTo(type_long_long) ;
+	implicitlyCastsTo(type_unsigned_long_long) ;
+	implicitlyCastsTo(type_double) ;
+	implicitlyCastsTo(type_long_double) ;
+}
+
+obj type_double : Type {
+	name = "double" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_bool) ;
+	implicitlyCastsTo(type_char) ;
+	implicitlyCastsTo(type_signed_char) ;
+	implicitlyCastsTo(type_unsigned_char) ;
+	implicitlyCastsTo(type_wchar) ;
+	implicitlyCastsTo(type_char8) ;
+	implicitlyCastsTo(type_char16) ;
+	implicitlyCastsTo(type_char32) ;
+	implicitlyCastsTo(type_short) ;
+	implicitlyCastsTo(type_unsigned_short) ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_unsigned_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_unsigned_long) ;
+	implicitlyCastsTo(type_long_long) ;
+	implicitlyCastsTo(type_unsigned_long_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_long_double) ;
+}
+
+obj type_long_double : Type {
+	name = "long double" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+	implicitlyCastsTo(type_bool) ;
+	implicitlyCastsTo(type_char) ;
+	implicitlyCastsTo(type_signed_char) ;
+	implicitlyCastsTo(type_unsigned_char) ;
+	implicitlyCastsTo(type_wchar) ;
+	implicitlyCastsTo(type_char8) ;
+	implicitlyCastsTo(type_char16) ;
+	implicitlyCastsTo(type_char32) ;
+	implicitlyCastsTo(type_short) ;
+	implicitlyCastsTo(type_unsigned_short) ;
+	implicitlyCastsTo(type_int) ;
+	implicitlyCastsTo(type_unsigned_int) ;
+	implicitlyCastsTo(type_long) ;
+	implicitlyCastsTo(type_unsigned_long) ;
+	implicitlyCastsTo(type_long_long) ;
+	implicitlyCastsTo(type_unsigned_long_long) ;
+	implicitlyCastsTo(type_float) ;
+	implicitlyCastsTo(type_double) ;
+}
+
+obj type_void : Type {
+	name = "void" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = true ;
+}
+
+obj type_string : Type {
+	name = "std::string" ;
+	kind = TypeKind:value ;
+	is_abstract = false ;
+	is_primitive = false ;
+}

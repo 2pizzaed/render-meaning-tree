@@ -13,9 +13,10 @@ from src.generator.helpers.trace_features import (
     is_function_construct,
     is_within,
 )
+from src.generator.registry import SituationRegistry
 from src.helpers.bitflags import bit
 from src.model.rules import EffectDeclaration, InterruptionType
-from src.model.situation import SemanticValue, TraceAct
+from src.model.situation import CallSignature, SemanticValue, TraceAct
 
 # Идентификаторы skill из domain/main.tpg в порядке первого появления.
 # Skill — умение студента: правильный исход проверки засчитывает его, ошибочный — нарушает.
@@ -35,6 +36,11 @@ SKILLS: dict[str, int] = {
     "function_body_runs_on_call": bit(11),
     "function_not_resumed_after_exit": bit(12),
     "call_return_matches_activation": bit(13),
+    "call_signature_matches": bit(14),
+    "call_argument_types_compatible": bit(15),
+    "call_return_type_compatible": bit(16),
+    "call_exact_match_preferred": bit(17),
+    "call_owner_preferred": bit(18),
 }
 
 # Умения, которые может нарушить ошибочный ответ (skill у conclude: error).
@@ -52,6 +58,11 @@ ERRORNEOUS_SKILLS: set[str] = {
     "function_body_runs_on_call",
     "function_not_resumed_after_exit",
     "call_return_matches_activation",
+    "call_signature_matches",
+    "call_argument_types_compatible",
+    "call_return_type_compatible",
+    "call_exact_match_preferred",
+    "call_owner_preferred",
 }
 
 
@@ -324,6 +335,80 @@ def has_call_return_matches_activation(
     )
 
 
+def _call_bindings(
+    ast: ASTNodeManager, trace: Sequence[TraceAct]
+) -> Iterator[tuple[CallSignature, CallSignature]]:
+    """Read actual/formal signature pairs from accepted procedure-entry acts."""
+    for act in trace:
+        procedure = act.action.parent
+        source = act.unfolded_from
+        registry = act.situation
+        if (
+            act.action.rule.role != "BEGIN"
+            or "procedure" not in procedure.rule.kind_classes
+            or not ast.exists(procedure.ast_id)
+            or source is None
+            or not isinstance(registry, SituationRegistry)
+        ):
+            continue
+        actual = registry.call_signatures.get(source.parent.ast_id)
+        formal = next(
+            (s for s in registry.call_signatures.values() if s.procedure_body is procedure),
+            None,
+        )
+        if actual is not None and actual.call is source.parent and formal is not None:
+            yield actual, formal
+
+
+def has_call_signature_matches(ast: ASTNodeManager, trace: Sequence[TraceAct]) -> bool:
+    """A call was bound to a declaration by name, receiver and argument count."""
+    return any(True for _ in _call_bindings(ast, trace))
+
+
+def has_call_argument_types_compatible(
+    ast: ASTNodeManager, trace: Sequence[TraceAct]
+) -> bool:
+    """At least one supplied argument and its parameter have known types."""
+    return any(
+        supplied.type is not None and parameter.type is not None
+        for actual, formal in _call_bindings(ast, trace)
+        for supplied, parameter in zip(actual.arguments, formal.arguments)
+    )
+
+
+def has_call_return_type_compatible(
+    ast: ASTNodeManager, trace: Sequence[TraceAct]
+) -> bool:
+    """Both sides of an accepted binding specify the call result type."""
+    return any(
+        actual.return_type is not None and formal.return_type is not None
+        for actual, formal in _call_bindings(ast, trace)
+    )
+
+
+def has_call_exact_match_preferred(
+    ast: ASTNodeManager, trace: Sequence[TraceAct]
+) -> bool:
+    """An exact typed argument match precedes consideration of conversions."""
+    return any(
+        bool(actual.arguments)
+        and all(argument.type is not None for argument in actual.arguments)
+        and all(
+            supplied.type is parameter.type
+            for supplied, parameter in zip(actual.arguments, formal.arguments)
+        )
+        for actual, formal in _call_bindings(ast, trace)
+    )
+
+
+def has_call_owner_preferred(ast: ASTNodeManager, trace: Sequence[TraceAct]) -> bool:
+    """A method binding considers definitions in the receiver's type hierarchy."""
+    return any(
+        actual.owner is not None and formal.owner is not None
+        for actual, formal in _call_bindings(ast, trace)
+    )
+
+
 def is_everything_evaluated(ast: ASTNodeManager, trace: Sequence[TraceAct]) -> bool:
     """Program-completion marker (step 2a), deliberately excluded from skills."""
     return bool(trace) and (
@@ -347,6 +432,11 @@ SKILL_PREDICATES: dict[str, TracePredicate] = {
     "function_body_runs_on_call": has_function_body_runs_on_call,
     "function_not_resumed_after_exit": has_function_not_resumed_after_exit,
     "call_return_matches_activation": has_call_return_matches_activation,
+    "call_signature_matches": has_call_signature_matches,
+    "call_argument_types_compatible": has_call_argument_types_compatible,
+    "call_return_type_compatible": has_call_return_type_compatible,
+    "call_exact_match_preferred": has_call_exact_match_preferred,
+    "call_owner_preferred": has_call_owner_preferred,
 }
 
 

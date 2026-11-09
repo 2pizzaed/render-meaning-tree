@@ -1069,6 +1069,271 @@ fragment checkLevel(C: ConcreteConstruct) {
 //    V — значение, которое студент выбрал вместе с A (вызов, из которого он возвращается);
 //        без выбора — NoValue.
 // ---------------------------------------------------------------------------
+lambda signatureCandidate(actual: CallSignature, formal: CallSignature) =
+    formal=>belongsToProcedureBody() and
+    actual.name == formal.name and
+    actual.totalArgCount >= formal.requiredArgCount and
+    actual.totalArgCount <= formal.totalArgCount and
+    (
+        not actual=>hasOwner() and not formal=>hasOwner() or
+        actual=>hasOwner() and formal=>hasOwner() and (
+            actual->hasOwner == formal->hasOwner or
+            actual->hasOwner=>inheritedFrom(formal->hasOwner)
+        )
+    ) and (
+        not actual=>hasReturnType() or not formal=>hasReturnType() or
+        actual->hasReturnType == formal->hasReturnType or
+        formal->hasReturnType=>implicitlyCastsTo(actual->hasReturnType)
+    );
+
+// Переопределение сравнивает весь список формальных параметров,
+// включая параметры, которые в этом вызове берутся по умолчанию.
+fragment sameParameterTypes(inherited: CallSignature, overriding: CallSignature) {
+    ask (inherited.totalArgCount == overriding.totalArgCount) out true else { conclude: false; };
+    ask (inherited=>hasArguments()) out true else { conclude: true; };
+    var inheritedParameter: CallArgument = inherited->hasArguments;
+    var overridingParameter: CallArgument = overriding->hasArguments;
+    while (
+        (not inheritedParameter=>hasType() and not overridingParameter=>hasType() or
+         inheritedParameter=>hasType() and overridingParameter=>hasType() and
+         inheritedParameter->hasType == overridingParameter->hasType) and
+        inheritedParameter=>directlyBeforeOf() and overridingParameter=>directlyBeforeOf()
+    ) {
+        body -> {
+            eval({
+                inheritedParameter = inheritedParameter->directlyBeforeOf;
+                overridingParameter = overridingParameter->directlyBeforeOf;
+            });
+            conclude: null;
+        }
+        null -> out;
+    };
+    ask (
+        not inheritedParameter=>hasType() and not overridingParameter=>hasType() or
+        inheritedParameter=>hasType() and overridingParameter=>hasType() and
+        inheritedParameter->hasType == overridingParameter->hasType
+    ) out true else { conclude: false; };
+    conclude: true;
+}
+
+// Приоритет владельца проверяем только между определениями с теми же параметрами.
+fragment checkOwnerPreference(actual: CallSignature, formal: CallSignature) {
+    ask (formal=>hasOwner()) out true else { conclude: null; };
+    cycle and (
+        signatureCandidate(actual, $alternative) and $alternative=>hasOwner() and
+        ($alternative->hasOwner=>inheritedFrom(formal->hasOwner) or
+         formal->hasOwner=>inheritedFrom($alternative->hasOwner)) and
+        $alternative.totalArgCount == formal.totalArgCount
+    ) with CallSignature alternative {
+        body -> {
+            `fragment`:sameParameterTypes(formal, alternative) {
+                true -> out;
+                false -> { conclude: null; }
+            };
+            ask (formal->hasOwner=>inheritedFrom(alternative->hasOwner)) {
+                true -> { conclude: correct [skill = "call_owner_preferred";]; }
+                false -> {
+                    var declaredOwner: Type = formal->hasOwner;
+                    var overridingOwner: Type = alternative->hasOwner;
+                    conclude: error [
+                        id = "call_owner_preferred";
+                        skill = "call_owner_preferred";
+                        RU.explanation = "Метод с такими параметрами определён также в классе ${overridingOwner.name}, который наследует ${declaredOwner.name}. Для этого получателя более близкое определение имеет приоритет перед выбранным унаследованным.";
+                        EN.explanation = "A method with the same parameter types is also defined in ${overridingOwner.name}, which inherits from ${declaredOwner.name}. For this receiver, that more specific definition takes priority over the selected inherited one.";
+                    ];
+                }
+            };
+        }
+        true -> { conclude: correct; }
+        false -> { conclude: error; }
+        null -> { conclude: null; }
+    };
+}
+
+
+// Проверять выбранную процедуру по фактической сигнатуре активного вызова.
+// Несовместимые независимые части сигнатуры дают собственные объяснения.
+// Если выбранная сигнатура допустима, но отличается от сигнатуры активного
+// вызова, поиск предпочёл точное соответствие единственной перегрузки.
+// Объясняем различие типов, не сообщая готовое следующее действие.
+fragment explainCompatibleProcedure(actual: CallSignature, formal: CallSignature, chosen: ConcreteConstruct) {
+    ask (actual=>hasArguments() and formal=>hasArguments())
+        out true else { conclude: null; };
+    var conversionActual: CallArgument = actual->hasArguments;
+    var conversionFormal: CallArgument = formal->hasArguments;
+    while (
+        (not conversionActual=>hasType() or not conversionFormal=>hasType() or
+         conversionActual->hasType == conversionFormal->hasType) and
+        conversionActual=>directlyBeforeOf() and conversionFormal=>directlyBeforeOf()
+    ) {
+        body -> {
+            // Неизвестные типы не доказывают точное совпадение выбранного определения.
+            ask (chosen != frameConstruct(P->inFrame) or
+                 conversionActual=>hasType() and conversionFormal=>hasType())
+                out true else { conclude: false; };
+            eval({
+                conversionActual = conversionActual->directlyBeforeOf;
+                conversionFormal = conversionFormal->directlyBeforeOf;
+            });
+            conclude: null;
+        }
+        true, false, null -> out;
+    };
+    ask (chosen == frameConstruct(P->inFrame)) out false else {
+        // Вывод остаётся внутри подзадачи; null продолжает общую проверку шага.
+        agg and {
+            exact -> {
+                ask (
+                    conversionActual=>hasType() and conversionFormal=>hasType() and
+                    conversionActual->hasType == conversionFormal->hasType
+                ) out true else { conclude: null; };
+                conclude: correct [skill = "call_exact_match_preferred";];
+            };
+            true, false, null -> { conclude: null; }
+        };
+    };
+    ask (
+        conversionActual=>hasType() and conversionFormal=>hasType() and
+        conversionActual->hasType != conversionFormal->hasType and
+        conversionActual->hasType=>implicitlyCastsTo(conversionFormal->hasType)
+    ) out true else { conclude: null; };
+    var originalType: Type = conversionActual->hasType;
+    var convertedType: Type = conversionFormal->hasType;
+    conclude: error [
+        id = "call_exact_argument_preferred";
+        skill = "call_exact_match_preferred";
+        RU.explanation = "Аргумент имеет тип ${originalType.name}, а выбранный параметр — тип ${convertedType.name}. Такое неявное приведение допустимо, но здесь есть определение с точным соответствием типов аргументов, которое имеет приоритет.";
+        EN.explanation = "The argument has type ${originalType.name}, while the selected parameter has type ${convertedType.name}. That implicit conversion is allowed, but an available definition matches the argument types exactly and takes priority.";
+    ];
+}
+
+
+fragment checkProcedureBinding() {
+    var selectedProcedure: ConcreteConstruct = findExtreme inner [
+        $inner == $candidate or $inner=>hasAncestor($candidate)
+    ] among ConcreteConstruct candidate {
+        $candidate->derivedFrom.name == "func_def_structure" and
+        isAncestorOrSelf(A->belongsTo, $candidate)
+    } out true else { conclude: null; };
+    ask (P->inFrame->hasAction->derivedFrom.role == "func") out true else { conclude: null; };
+    var callSignature: CallSignature = find CallSignature actual {
+        $actual=>belongsToCall(P->inFrame->hasAction->belongsTo)
+    } out true else { conclude: null; };
+    var selectedSignature: CallSignature = find CallSignature formal {
+        $formal=>belongsToProcedureBody() and
+        $formal->belongsToProcedureBody == selectedProcedure
+    } out true else { conclude: null; };
+    agg and {
+        name -> {
+            ask (callSignature.name == selectedSignature.name) out true else {
+                conclude: error [
+                    id = "call_name_matches";
+                    skill = "call_signature_matches";
+                    RU.explanation = "В этом месте вызывается функция ${callSignature.name}, поэтому определение с именем ${selectedSignature.name} для этого вызова не подходит.";
+                    EN.explanation = "This call names ${callSignature.name}, so a definition named ${selectedSignature.name} cannot be used.";
+                ];
+            };
+            conclude: correct [skill = "call_signature_matches";];
+        };
+        owner -> {
+            ask (
+                not callSignature=>hasOwner() and not selectedSignature=>hasOwner() or
+                callSignature=>hasOwner() and selectedSignature=>hasOwner() and (
+                    callSignature->hasOwner == selectedSignature->hasOwner or
+                    callSignature->hasOwner=>inheritedFrom(selectedSignature->hasOwner)
+                )
+            ) out true else {
+                conclude: error [
+                    id = "call_owner_matches";
+                    skill = "call_signature_matches";
+                    RU.explanation = "Выбранное определение ${selectedSignature.name} принадлежит другому получателю: для метода нужен класс получателя или его предок, а для свободной функции — определение без класса-владельца.";
+                    EN.explanation = "The selected definition of ${selectedSignature.name} has a different owner: a method must belong to the receiver's class or an ancestor, and a free function must have no class owner.";
+                ];
+            };
+            conclude: correct [skill = "call_signature_matches";];
+        };
+        count -> {
+            ask (
+                callSignature.totalArgCount >= selectedSignature.requiredArgCount and
+                callSignature.totalArgCount <= selectedSignature.totalArgCount
+            ) out true else {
+                conclude: error [
+                    id = "call_argument_count_matches";
+                    skill = "call_signature_matches";
+                    RU.explanation = "В вызове передано аргументов: ${callSignature.totalArgCount}. Выбранное определение ${selectedSignature.name} требует от ${selectedSignature.requiredArgCount} до ${selectedSignature.totalArgCount}, поэтому оно не подходит.";
+                    EN.explanation = "The call supplies ${callSignature.totalArgCount} arguments, but the selected definition of ${selectedSignature.name} requires between ${selectedSignature.requiredArgCount} and ${selectedSignature.totalArgCount}.";
+                ];
+            };
+            conclude: correct [skill = "call_signature_matches";];
+        };
+        result -> {
+            ask (callSignature=>hasReturnType() and selectedSignature=>hasReturnType()) out true else { conclude: correct; };
+            var expectedResult: Type = callSignature->hasReturnType;
+            var selectedResult: Type = selectedSignature->hasReturnType;
+            ask (selectedResult == expectedResult or selectedResult=>implicitlyCastsTo(expectedResult)) out true else {
+                conclude: error [
+                    id = "call_return_type_matches";
+                    skill = "call_return_type_compatible";
+                    RU.explanation = "Выбранная функция возвращает ${selectedResult.name}, а для этого вызова указан тип результата ${expectedResult.name}. Эти типы различаются, и неявное приведение ${selectedResult.name} к ${expectedResult.name} невозможно.";
+                    EN.explanation = "The selected function returns ${selectedResult.name}, but this call requires ${expectedResult.name}. There is no implicit conversion from ${selectedResult.name} to ${expectedResult.name}.";
+                ];
+            };
+            conclude: correct [skill = "call_return_type_compatible";];
+        };
+        arguments -> {
+            // Число аргументов проверено независимо; здесь сравниваем существующие пары.
+            ask (
+                callSignature=>hasArguments() and selectedSignature=>hasArguments() and
+                callSignature.totalArgCount <= selectedSignature.totalArgCount
+            ) out true else { conclude: correct; };
+            var suppliedArgument: CallArgument = callSignature->hasArguments;
+            var requiredArgument: CallArgument = selectedSignature->hasArguments;
+            while (true) {
+                body -> {
+                    // Вывод о паре типов сохраняется и при переходе к следующей паре.
+                    agg and {
+                        types -> {
+                            ask (suppliedArgument=>hasType() and requiredArgument=>hasType())
+                                out true else { conclude: correct; };
+                            var suppliedType: Type = suppliedArgument->hasType;
+                            var requiredType: Type = requiredArgument->hasType;
+                            ask (suppliedType == requiredType or suppliedType=>implicitlyCastsTo(requiredType)) out true else {
+                                conclude: error [
+                                    id = "call_argument_type_matches";
+                                    skill = "call_argument_types_compatible";
+                                    RU.explanation = "Аргумент имеет тип ${suppliedType.name}, а соответствующий параметр выбранной функции — тип ${requiredType.name}. Типы различаются, и неявное приведение ${suppliedType.name} к ${requiredType.name} невозможно.";
+                                    EN.explanation = "The argument has type ${suppliedType.name}, but the corresponding parameter of the selected function has type ${requiredType.name}. There is no implicit conversion between them.";
+                                ];
+                            };
+                            conclude: correct [skill = "call_argument_types_compatible";];
+                        };
+                        true -> {
+                            ask (suppliedArgument=>directlyBeforeOf()) out true else { conclude: correct; };
+                            ask (requiredArgument=>directlyBeforeOf()) out true else { conclude: correct; };
+                            conclude: null with ({
+                                suppliedArgument = suppliedArgument->directlyBeforeOf;
+                                requiredArgument = requiredArgument->directlyBeforeOf;
+                            });
+                        }
+                        false -> { conclude: error; }
+                        null -> { conclude: correct; }
+                    };
+                }
+                true -> { conclude: correct; }
+                false -> { conclude: error; }
+                null -> { conclude: correct; }
+            };
+        };
+        true -> {
+            `fragment`:checkOwnerPreference(callSignature, selectedSignature) out correct, null;
+            `fragment`:explainCompatibleProcedure(callSignature, selectedSignature, selectedProcedure);
+        }
+        false -> { conclude: error; }
+        null -> { conclude: null; }
+    };
+}
+
+
 tpg CtrlFlow_check(S: TraceState, P: TraceAct, A: ConcreteAction, V: SemanticValue = obj:NoValue) {
     // Запоминаем границу: последний акт до автоматического достраивания.
     var P0: TraceAct = P;
@@ -1094,6 +1359,7 @@ tpg CtrlFlow_check(S: TraceState, P: TraceAct, A: ConcreteAction, V: SemanticVal
             EN.explanation = "The ${Program} has already finished, so the ${A} will not be executed anymore." ;
         ];
     };
+    `fragment`:checkProcedureBinding() out null;
     // Уточнение ошибки после 2а: автоматический уход из конструкции важнее исчерпания значений.
     `fragment`:autoPassedRefinement() out null;
     // Шаг 3.1: в функцию ещё не входили либо она уже завершилась.

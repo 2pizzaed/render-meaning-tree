@@ -7,9 +7,21 @@ from src.ast_managers import prepare_code
 from src.coderenderer.html import extract_buttons_from_context, prepare_html_context
 from src.generator.serialization import registry_to_loqi
 from src.generator.utilities import code_manager_to_registry, code_snippet_to_registry
-from src.helpers.tpg.reasoning import find_graph_next_correct_action, solve_graph_full_reasoning, solve_pipeline_reasoning
+from src.helpers.tpg import TraceStep
+from src.helpers.tpg.explanations import (
+    ExplanationType,
+    collect_explanations_from_result,
+    nested_trace_elements,
+)
+from src.helpers.tpg.reasoning import (
+    check_graph_stepwise_reasoning,
+    find_graph_next_correct_action,
+    solve_graph_full_reasoning,
+    solve_pipeline_reasoning,
+)
 from src.tpg_domain import validate_domain_loqi
 from src.types import SupportedProgrammingLanguage
+from test.playground.app import serialize_reasoning_result
 
 
 @pytest.mark.parametrize(
@@ -248,8 +260,94 @@ def test_find_correct_binds_signatures_and_enters_definition(
     assert entries and all(entry is expected for entry in entries)
 
 
+@pytest.mark.parametrize(
+    ("parameter_type", "return_type", "diagnostics"),
+    [
+        (
+            "boolean",
+            "boolean",
+            {"call_argument_type_matches", "call_return_type_matches"},
+        ),
+        ("long", "int", {"call_exact_argument_preferred"}),
+    ],
+)
+def test_main_explains_selected_overload(
+    tmp_path: Path, parameter_type: str, return_type: str, diagnostics: set[str]
+) -> None:
+    result = "x" if parameter_type == "boolean" else "0"
+    registry = code_snippet_to_registry(
+        "class Main { static int f(int x) {return x;} "
+        f"static {return_type} f({parameter_type} x) {{return {result};}} "
+        "public static void main(String[] args) {f(1);} }",
+        language="java",
+        mode="full",
+    )
+    [wrong] = [
+        s
+        for s in registry.call_signatures.values()
+        if s.procedure_body is not None
+        and s.name == "f"
+        and s.arguments[0].type is not None
+        and s.arguments[0].type.name == parameter_type
+    ]
+    assert wrong.procedure_body is not None
+    [body_action] = wrong.procedure_body.action_by_role("func_body")
+    body = body_action.expands_to()
+    assert body is not None
+    [selected] = body.action_by_role("first")
+    find_graph_next_correct_action(tmp_path, registry, model_dir="domain")
+    output = check_graph_stepwise_reasoning(
+        tmp_path,
+        registry,
+        [TraceStep(selected)],
+        model_dir="domain",
+        json_trace=True,
+    )
+    assert output.result.result is False and not output.result.exceptions
+    feedback = serialize_reasoning_result(output.result)
+    skills = feedback["skills"]
+    assert isinstance(skills, list)
+    explanation = collect_explanations_from_result(ExplanationType.ERROR, output.result)
+    assert explanation is not None
+    expected_skills = (
+        {"call_argument_types_compatible", "call_return_type_compatible"}
+        if parameter_type == "boolean"
+        else {"call_exact_match_preferred"}
+    )
+    assert explanation.skill_names() == expected_skills
+    assert "call_owner_preferred" not in skills
+    assert all(diagnostic in str(output.result.trace) for diagnostic in diagnostics)
 
 
+def test_main_checks_later_argument_types(tmp_path: Path) -> None:
+    registry = code_snippet_to_registry(
+        "class Main { static int f(int x, boolean y) {return x;} static int f(int x, int y) {return y;} public static void main(String[] args) {f(1, true);} }",
+        language="java",
+        mode="full",
+    )
+    wrong = next(
+        s
+        for s in registry.call_signatures.values()
+        if s.procedure_body is not None
+        and s.name == "f"
+        and s.arguments[1].type is registry.types["int"]
+    )
+    assert wrong.procedure_body is not None
+    [body_action] = wrong.procedure_body.action_by_role("func_body")
+    body = body_action.expands_to()
+    assert body is not None
+    [selected] = body.action_by_role("first")
+    find_graph_next_correct_action(tmp_path, registry, model_dir="domain")
+    output = check_graph_stepwise_reasoning(
+        tmp_path,
+        registry,
+        [TraceStep(selected)],
+        model_dir="domain",
+        json_trace=True,
+        time_limit_seconds=10,
+    )
+    assert output.result.result is False and not output.result.exceptions
+    assert "call_argument_type_matches" in str(output.result.trace)
 
 
 def test_unknown_types_do_not_choose_an_arbitrary_overload(tmp_path: Path) -> None:
@@ -339,10 +437,291 @@ def test_find_correct_prefers_more_specific_owner_for_same_parameters(
     }
 
 
+@pytest.mark.parametrize(
+    ("definitions", "selected_owner", "selected_name", "parameter_types", "diagnostic"),
+    [
+        (
+            "class A { static int f(int x) {return x;} static int g(int x) {return x;} }",
+            "A",
+            "g",
+            ("int",),
+            "call_name_matches",
+        ),
+        (
+            (
+                "class A { static int f(int x) {return x;} } "
+                "class Other { static int f(int x) {return x;} }"
+            ),
+            "Other",
+            "f",
+            ("int",),
+            "call_owner_matches",
+        ),
+        (
+            "class A { static int f(int x) {return x;} static int f(int x, int y) {return y;} }",
+            "A",
+            "f",
+            ("int", "int"),
+            "call_argument_count_matches",
+        ),
+        (
+            "class A { static int f(int x) {return x;} static int f(boolean x) {return 0;} }",
+            "A",
+            "f",
+            ("boolean",),
+            "call_argument_type_matches",
+        ),
+    ],
+)
+def test_main_diagnoses_wrong_procedure_signature(
+    tmp_path: Path,
+    definitions: str,
+    selected_owner: str,
+    selected_name: str,
+    parameter_types: tuple[str, ...],
+    diagnostic: str,
+) -> None:
+    registry = code_snippet_to_registry(
+        definitions
+        + " class Main { public static void main(String[] args) {A.f(1);} }",
+        language="java",
+        mode="full",
+    )
+    wrong = next(
+        signature
+        for signature in registry.call_signatures.values()
+        if signature.procedure_body is not None
+        and signature.name == selected_name
+        and signature.owner is not None
+        and signature.owner.name == selected_owner
+        and tuple(
+            argument.type.name if argument.type else None
+            for argument in signature.arguments
+        )
+        == parameter_types
+    )
+    assert wrong.procedure_body is not None
+    [body_action] = wrong.procedure_body.action_by_role("func_body")
+    body = body_action.expands_to()
+    assert body is not None
+    find_graph_next_correct_action(tmp_path, registry, model_dir="domain")
+    output = check_graph_stepwise_reasoning(
+        tmp_path,
+        registry,
+        [TraceStep(body.begin_action())],
+        model_dir="domain",
+        json_trace=True,
+    )
+    assert output.result.result is False and not output.result.exceptions
+    assert diagnostic in str(output.result.trace)
+    explanation = collect_explanations_from_result(ExplanationType.ERROR, output.result)
+    assert explanation is not None
+    assert explanation.skill_names() == {
+        "call_argument_types_compatible"
+        if diagnostic == "call_argument_type_matches"
+        else "call_signature_matches"
+    }
 
 
+@pytest.mark.parametrize("parameter_type", ["int", "long"])
+def test_main_explains_wrong_inherited_definition(
+    tmp_path: Path,
+    parameter_type: str,
+) -> None:
+    registry = code_snippet_to_registry(
+        f"class A {{ int f({parameter_type} x) {{return 0;}} }} "
+        f"class B extends A {{ int f({parameter_type} x) {{return 1;}} }} "
+        "class Main { public static void main(String[] args) {B b = new B(); b.f(1);} }",
+        language="java",
+        mode="full",
+    )
+    wrong = next(
+        signature
+        for signature in registry.call_signatures.values()
+        if signature.procedure_body is not None
+        and signature.name == "f"
+        and signature.owner is registry.types["A"]
+    )
+    assert wrong.procedure_body is not None
+    [body_action] = wrong.procedure_body.action_by_role("func_body")
+    body = body_action.expands_to()
+    assert body is not None
+    find_graph_next_correct_action(tmp_path, registry, model_dir="domain")
+    find_graph_next_correct_action(tmp_path, registry, model_dir="domain")
+    output = check_graph_stepwise_reasoning(
+        tmp_path,
+        registry,
+        [TraceStep(body.begin_action())],
+        model_dir="domain",
+        json_trace=True,
+    )
+    assert output.result.result is False and not output.result.exceptions
+    assert "call_owner_preferred" in str(output.result.trace)
+    assert "call_exact_argument_preferred" not in str(output.result.trace)
+    explanation = collect_explanations_from_result(ExplanationType.ERROR, output.result)
+    assert explanation is not None
+    assert explanation.skill_names() == {"call_owner_preferred"}
 
 
+@pytest.mark.parametrize(
+    ("code", "known_types", "expected_skills"),
+    [
+        (
+            (
+                "class Main { static int f(int x) {return x;} "
+                "public static void main(String[] args) {f(1);} }"
+            ),
+            True,
+            {
+                "call_signature_matches",
+                "call_argument_types_compatible",
+                "call_return_type_compatible",
+                "call_exact_match_preferred",
+            },
+        ),
+        (
+            (
+                "class Main { static int f(int x, int y) {return x;} "
+                "public static void main(String[] args) {f(1, 2);} }"
+            ),
+            False,
+            {"call_signature_matches", "call_argument_types_compatible"},
+        ),
+        (
+            (
+                "class Main { static int f() {return 1;} "
+                "public static void main(String[] args) {f();} }"
+            ),
+            True,
+            {"call_signature_matches", "call_return_type_compatible"},
+        ),
+        (
+            (
+                "class Main { static long f(long x) {return x;} "
+                "public static void main(String[] args) {f(1);} }"
+            ),
+            True,
+            {
+                "call_signature_matches",
+                "call_argument_types_compatible",
+                "call_return_type_compatible",
+            },
+        ),
+        (
+            (
+                "class Main { static int f(int x) {return x;} "
+                "public static void main(String[] args) {f(1);} }"
+            ),
+            False,
+            {"call_signature_matches"},
+        ),
+        (
+            (
+                "class A { int f(int x) {return x;} } "
+                "class B extends A { int f(int x) {return x;} } "
+                "class Main { public static void main(String[] args) {B b = new B(); b.f(1);} }"
+            ),
+            True,
+            {
+                "call_signature_matches",
+                "call_argument_types_compatible",
+                "call_exact_match_preferred",
+                "call_owner_preferred",
+            },
+        ),
+        (
+            (
+                "class A { int f(int x) {return x;} } class B extends A {} "
+                "class Main { public static void main(String[] args) {B b = new B(); b.f(1);} }"
+            ),
+            True,
+            {
+                "call_signature_matches",
+                "call_argument_types_compatible",
+                "call_return_type_compatible",
+                "call_exact_match_preferred",
+            },
+        ),
+        (
+            (
+                "class A { int f(boolean x) {return 0;} } "
+                "class B extends A { int f(int x) {return x;} } "
+                "class Main { public static void main(String[] args) {B b = new B(); b.f(1);} }"
+            ),
+            True,
+            {
+                "call_signature_matches",
+                "call_argument_types_compatible",
+                "call_return_type_compatible",
+                "call_exact_match_preferred",
+            },
+        ),
+    ],
+    ids=[
+        "exact",
+        "partly_unknown",
+        "no_arguments",
+        "conversion",
+        "unknown",
+        "override",
+        "inherited",
+        "different_parameters",
+    ],
+)
+def test_main_credits_only_checked_call_skills(
+    tmp_path: Path, code: str, known_types: bool, expected_skills: set[str]
+) -> None:
+    registry = code_snippet_to_registry(code, language="java", mode="full")
+    actual = next(s for s in registry.call_signatures.values() if s.call is not None)
+    assert actual.call is not None
+    formals = [
+        s
+        for s in registry.call_signatures.values()
+        if s.procedure_body is not None and s.name == actual.name
+    ]
+    formal = next((s for s in formals if s.owner is actual.owner), formals[0])
+    assert formal.procedure_body is not None
+    [body_action] = formal.procedure_body.action_by_role("func_body")
+    body = body_action.expands_to()
+    assert body is not None
+    if not known_types:
+        actual.arguments[0].type = None
+        actual.return_type = None
+    for _ in range(5):
+        hint = find_graph_next_correct_action(tmp_path, registry, model_dir="domain")
+        assert hint.action is not None
+        if hint.action is actual.call.begin_action():
+            break
+    else:
+        pytest.fail("Call entry was not reached")
+    output = check_graph_stepwise_reasoning(
+        tmp_path,
+        registry,
+        [TraceStep(body.begin_action())],
+        model_dir="domain",
+        json_trace=True,
+    )
+    assert output.result.result is True and not output.result.exceptions
+    feedback = serialize_reasoning_result(output.result)
+    all_call_skills = {
+        "call_signature_matches",
+        "call_argument_types_compatible",
+        "call_return_type_compatible",
+        "call_exact_match_preferred",
+        "call_owner_preferred",
+    }
+    skills = feedback["skills"]
+    assert isinstance(skills, list)
+    assert set(skills) & all_call_skills == expected_skills
+    assert isinstance(output.result.trace, dict)
+    for element in nested_trace_elements(output.result.trace):
+        metadata = element.get("metadata") or []
+        if any(
+            entry.get("name") == "skill" and entry.get("value") in all_call_skills
+            for entry in metadata
+        ):
+            assert element["nodeType"] == "BranchResultNode"
+            assert element["nodeResult"] == "CORRECT"
 
 
 def test_find_correct_uses_signature_types_instead_of_ast_resolution(

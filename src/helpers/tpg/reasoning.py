@@ -137,7 +137,9 @@ def solve_graph_full_reasoning(
         if last_output.result.result is not True or last_output.result.exceptions:
             raise RuntimeError(f"findCorrect solve failed: {last_output.result}")
         if last_output.exported_loqi is None:
-            raise RuntimeError("reasoner returned correct result without exported specificDomain")
+            raise RuntimeError(
+                "reasoner returned correct result without exported specificDomain"
+            )
         if len(last_output.trace_acts) <= previous_trace_length:
             raise RuntimeError(
                 "findCorrect solve did not append a trace action before reaching END"
@@ -157,7 +159,9 @@ def solve_graph_full_reasoning(
         if _is_root_end_action(registry, current_action):
             return last_output
 
-    raise RuntimeError(f"findCorrect did not finish after {max_iterations} iteration(s)")
+    raise RuntimeError(
+        f"findCorrect did not finish after {max_iterations} iteration(s)"
+    )
 
 
 def check_graph_stepwise_reasoning(
@@ -257,7 +261,9 @@ def find_graph_next_correct_action(
     if output.result.result is not True or output.result.exceptions:
         raise RuntimeError(f"findCorrect solve failed: {output.result}")
     if output.exported_loqi is None:
-        raise RuntimeError("reasoner returned correct result without exported specificDomain")
+        raise RuntimeError(
+            "reasoner returned correct result without exported specificDomain"
+        )
 
     opaque_acts = [
         trace_act
@@ -267,7 +273,9 @@ def find_graph_next_correct_action(
     if opaque_acts:
         act = opaque_acts[-1]
         value = act.value if isinstance(act.value, SemanticValue) else None
-        return NextCorrectActionOutput(output=output, action=act.action, finished=False, value=value)
+        return NextCorrectActionOutput(
+            output=output, action=act.action, finished=False, value=value
+        )
 
     tail = output.trace_acts[-1] if output.trace_acts else None
     if tail is not None and _is_root_end_action(registry, tail.action):
@@ -315,7 +323,9 @@ def _solve_pipeline_reasoning_once(
         result = solve_reasoning(
             model_dir,
             loqi_file,
-            tag=tag,
+            tag=tag
+            if tag is not None
+            else registry.code.language.replace("c++", "cpp"),
             tree=tree,
             verbose=verbose,
             json_trace=json_trace,

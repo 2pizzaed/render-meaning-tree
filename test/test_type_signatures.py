@@ -1,0 +1,362 @@
+from pathlib import Path
+
+import pytest
+
+import src.helpers.tpg.reasoning as reasoning_module
+from src.ast_managers import prepare_code
+from src.generator.pipeline import LearningProblemGeneratorPipeline
+from src.generator.serialization import registry_to_loqi
+from src.generator.utilities import code_snippet_to_registry
+from src.model.situation import MethodDispatchKind, TypeKind
+from src.tpg_domain import ReasoningResult, validate_domain_loqi
+from src.types import SupportedProgrammingLanguage
+from test.playground.app import load_situation
+
+
+@pytest.mark.parametrize(
+    ("language", "code", "names", "ids"),
+    [
+        (
+            "java",
+            "class A { double f(boolean b, byte a, short s, int i, long l, char c, float f, String text) { return 0; } }",
+            ["boolean", "byte", "short", "int", "long", "char", "float", "String"],
+            ["bool", "byte", "short", "int", "long", "char", "float", "string"],
+        ),
+        (
+            "c++",
+            "double f(bool b, short s, int i, unsigned int u, long l, float f) { return 0; }",
+            ["bool", "short", "int", "unsigned int", "long", "float"],
+            ["bool", "short", "int", "unsigned_int", "long", "float"],
+        ),
+        (
+            "python",
+            "def f(b: bool, i: int, f: float, s: str, c: complex, o: object) -> float:\n    return f\n",
+            ["bool", "int", "float", "str", "complex", "object"],
+            ["bool", "int", "float", "string", "complex", "object"],
+        ),
+    ],
+)
+def test_standard_types_reference_language_tag_objects(
+    tmp_path: Path, language: str, code: str, names: list[str], ids: list[str]
+) -> None:
+    registry = code_snippet_to_registry(code, language=language, mode="full")
+    signature = next(s for s in registry.call_signatures.values() if s.name == "f")
+    for argument, name, suffix in zip(signature.arguments, names, ids, strict=True):
+        assert argument.type is registry.types[name]
+        assert argument.type is not None
+        assert argument.type.domain_id == f"type_{suffix}"
+    assert signature.return_type is not None
+    expected_return = "type_float" if language == "python" else "type_double"
+    assert signature.return_type.domain_id == expected_return
+    _, loqi = registry_to_loqi(registry)
+    for suffix in ids:
+        assert f"hasType(type_{suffix})" in loqi
+        assert f"obj type_{suffix} :" not in loqi
+    situation = tmp_path / "situation.loqi"
+    situation.write_text(loqi, encoding="utf-8")
+    assert validate_domain_loqi(situation, "domain", tag=language.replace("c++", "cpp"))
+
+
+@pytest.mark.parametrize(
+    ("language", "tag"), [("java", "java"), ("python", "python"), ("c++", "cpp")]
+)
+def test_reasoning_selects_tag_from_playground_question_language(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    language: SupportedProgrammingLanguage,
+    tag: str,
+) -> None:
+    registry = load_situation("x = 1\n", "python", language, None).registry.clone()
+    assert registry.code.language == language
+    selected_tags: list[str | None] = []
+
+    def reason(*args: object, tag: str | None, **kwargs: object) -> ReasoningResult:
+        selected_tags.append(tag)
+        return ReasoningResult(True)
+
+    monkeypatch.setattr(reasoning_module, "solve_reasoning", reason)
+    reasoning_module.solve_pipeline_reasoning(tmp_path, registry, model_dir="domain")
+    reasoning_module.solve_pipeline_reasoning(
+        tmp_path, registry, model_dir="domain", tag="explicit"
+    )
+    assert selected_tags == [tag, "explicit"]
+
+
+def test_void_none_and_qualified_primitive_pointer_types(tmp_path: Path) -> None:
+    cpp = code_snippet_to_registry(
+        "void f(int* p, const int& r) {}", language="c++", mode="full"
+    )
+    signature = next(iter(cpp.call_signatures.values()))
+    assert signature.return_type is cpp.types["void"]
+    assert signature.return_type is not None
+    assert signature.return_type.domain_id == "type_void"
+    assert [argument.type for argument in signature.arguments] == [
+        cpp.types["int*"],
+        cpp.types["const int&"],
+    ]
+    assert cpp.types["int"].domain_id == "type_int"
+    assert cpp.types["const int"].domain_id is None
+    _, loqi = registry_to_loqi(cpp)
+    assert "hasReturnType(type_void)" in loqi
+    assert "obj type_int :" not in loqi
+    situation = tmp_path / "cpp.loqi"
+    situation.write_text(loqi, encoding="utf-8")
+    assert validate_domain_loqi(situation, "domain", tag="cpp")
+
+    python = code_snippet_to_registry(
+        "def f(x: None) -> None:\n    pass\n", language="python", mode="full"
+    )
+    signature = next(iter(python.call_signatures.values()))
+    assert signature.return_type is python.types["NoneType"]
+    assert signature.return_type is not None
+    assert signature.arguments[0].type is signature.return_type
+    assert signature.return_type.domain_id == "type_none"
+    assert not signature.return_type.is_primitive
+
+
+def test_java_types_and_signatures_are_built_from_ast() -> None:
+    registry = code_snippet_to_registry(
+        """
+        interface I { I f(I x); }
+        abstract class A implements I { public abstract I f(I x); }
+        class B extends A {
+            public I f(I x) { return x; }
+            static A g(B x, int n) { return x; }
+        }
+        """,
+        language="java",
+        mode="full",
+    )
+
+    assert set(registry.types) == {"I", "A", "B", "int"}
+    interface, base, child = (registry.types[name] for name in ("I", "A", "B"))
+    assert interface.is_abstract and base.is_abstract
+    assert child.is_abstract is False
+    assert all(
+        t.kind is TypeKind.REFERENCE and not t.is_primitive
+        for t in (interface, base, child)
+    )
+    assert child.parents == [base]
+    assert child.implicitly_casts_to == [base, interface]
+    for node in registry.code.nodes_cache.values():
+        if node["type"] in {"class_type", "interface_type"}:
+            assert registry.types_by_ast_id[node["id"]].name in registry.types
+
+    methods = list(registry.call_signatures.values())
+    assert len(methods) == 2
+    method = next(s for s in methods if s.name == "f" and s.owner is child)
+    assert method.return_type is interface
+    assert method.arguments[0].type is interface
+    assert method.dispatch is MethodDispatchKind.VIRTUAL
+    assert method.procedure_body is not None
+    assert method.procedure_body.ast_node["type"] == "method_definition"
+    static = next(s for s in methods if s.name == "g")
+    assert static.dispatch is MethodDispatchKind.STATIC
+    assert static.return_type is base
+    assert static.required_arg_count == static.total_arg_count == 2
+    assert [arg.type for arg in static.arguments] == [child, registry.types["int"]]
+
+
+def test_cpp_type_kinds_defaults_and_abstract_overrides() -> None:
+    registry = code_snippet_to_registry(
+        """
+        struct A { virtual A* f(A& x) = 0; };
+        struct B : public A { B* f(A& x) override { return this; } };
+        struct C : public A {};
+        A* make(A value, A* pointer, const A& reference, int n = 0) { return pointer; }
+        """,
+        language="c++",
+        mode="full",
+    )
+
+    assert registry.types["A"].is_abstract
+    assert not registry.types["B"].is_abstract
+    assert registry.types["C"].is_abstract
+    assert registry.types["A"].kind is TypeKind.VALUE
+    assert registry.types["A*"].kind is TypeKind.POINTER
+    assert registry.types["A&"].kind is TypeKind.REFERENCE
+    assert registry.types["const A&"].kind is TypeKind.REFERENCE
+    assert registry.types["int"].is_primitive
+    make = next(s for s in registry.call_signatures.values() if s.name == "make")
+    assert make.owner is None and make.dispatch is MethodDispatchKind.STATIC
+    assert make.return_type is registry.types["A*"]
+    assert make.required_arg_count == 3 and make.total_arg_count == 4
+    assert [a.is_default for a in make.arguments] == [False, False, False, True]
+    assert [a.type for a in make.arguments] == [
+        registry.types["A"],
+        registry.types["A*"],
+        registry.types["const A&"],
+        registry.types["int"],
+    ]
+    override = next(
+        s for s in registry.call_signatures.values() if s.owner is registry.types["B"]
+    )
+    assert override.dispatch is MethodDispatchKind.VIRTUAL
+
+
+def test_python_annotations_and_nested_type_identity() -> None:
+    registry = code_snippet_to_registry(
+        """class A:
+    pass
+class B(A):
+    def f(self, x: A = None) -> A:
+        return x
+""",
+        language="python",
+        mode="full",
+    )
+    method = next(s for s in registry.call_signatures.values() if s.name == "f")
+    assert method.owner is registry.types["B"]
+    assert method.return_type is registry.types["A"]
+    assert method.total_arg_count == 1 and method.required_arg_count == 0
+    assert method.arguments[0].type is registry.types["A"]
+    assert registry.types["B"].implicitly_casts_to == [registry.types["A"]]
+
+    nested = code_snippet_to_registry(
+        "class A {} class Outer { static class A {} A f(A x) { return x; } }",
+        language="java",
+        mode="full",
+    )
+    assert {"A", "Outer", "Outer.A"} == set(nested.types)
+    method = next(s for s in nested.call_signatures.values() if s.name == "f")
+    assert method.return_type is nested.types["Outer.A"]
+    assert method.arguments[0].type is nested.types["Outer.A"]
+
+
+def test_registry_clone_preserves_signature_links_and_export() -> None:
+    registry = code_snippet_to_registry(
+        "class A {}; A f(A x) { return x; }", language="c++", mode="full"
+    )
+    clone = registry.clone()
+    signature = next(iter(clone.call_signatures.values()))
+    assert clone.types["A"] is not registry.types["A"]
+    assert signature.arguments[0].type is clone.types["A"]
+    assert signature.return_type is clone.types["A"]
+    assert signature.procedure_body is not None
+    assert signature.procedure_body is clone.get_construct_for(
+        signature.procedure_body.ast_id
+    )
+    _, loqi = registry_to_loqi(registry)
+    assert ": Type" in loqi and ": CallSignature" in loqi
+
+
+def test_oop_objects_serialize_all_fields_and_argument_chain(tmp_path: Path) -> None:
+    registry = code_snippet_to_registry(
+        "class A {} class B extends A { static A f(B x, int n) { return x; } }",
+        language="java",
+        mode="full",
+    )
+    serializer, loqi = registry_to_loqi(registry)
+    signature = next(iter(registry.call_signatures.values()))
+    for text in (
+        "kind = TypeKind:reference",
+        "is_abstract = false",
+        "is_primitive = false",
+        "hasParentType(",
+        "implicitlyCastsTo(",
+        "hasReturnType(",
+        "hasOwner(",
+        "dispatch = MethodDispatchKind:static",
+        "requiredArgCount = 2",
+        "totalArgCount = 2",
+        "belongsToProcedureBody(",
+        "isDefault = false",
+    ):
+        assert text in loqi
+    first, second = (serializer.object_name(a) for a in signature.arguments)
+    assert f"hasArguments({first})" in loqi
+    assert f"directlyBeforeOf({second})" in loqi
+    situation = tmp_path / "situation.loqi"
+    situation.write_text(loqi, encoding="utf-8")
+    assert validate_domain_loqi(situation, "domain", tag="java")
+
+
+def test_generation_stage_runs_without_reasoning() -> None:
+    manager = prepare_code("class A {}; A f(A x) { return x; }", "c++", mode="full")
+    pipeline = LearningProblemGeneratorPipeline.from_code(manager)
+    pipeline.run_until("generate_types_and_signatures")
+    assert pipeline.registry.types
+    assert pipeline.registry.call_signatures
+    assert not pipeline.registry.trace_acts
+
+
+def test_constructors_overloads_and_virtual_destructors() -> None:
+    registry = code_snippet_to_registry(
+        "class A {} class B extends A { B() {} B(A x) {} A f(A x) { return x; } A f(B x) { return x; } }",
+        language="java",
+        mode="full",
+    )
+    constructors = [s for s in registry.call_signatures.values() if s.name == "B"]
+    assert len(constructors) == 2
+    assert {s.total_arg_count for s in constructors} == {0, 1}
+    assert all(
+        s.dispatch is MethodDispatchKind.NON_VIRTUAL and s.owner is registry.types["B"]
+        for s in constructors
+    )
+    overloads = [s for s in registry.call_signatures.values() if s.name == "f"]
+    assert len(overloads) == 2
+    assert {s.arguments[0].type.name for s in overloads if s.arguments[0].type} == {
+        "A",
+        "B",
+    }
+
+    destructors = code_snippet_to_registry(
+        "struct A { virtual ~A() {} }; struct B : A { ~B() {} };",
+        language="c++",
+        mode="full",
+    )
+    assert len(destructors.call_signatures) == 2
+    assert all(
+        s.dispatch is MethodDispatchKind.VIRTUAL
+        for s in destructors.call_signatures.values()
+    )
+
+
+
+
+
+
+def test_bodyless_declarations_are_not_definition_signatures() -> None:
+    registry = code_snippet_to_registry(
+        "int external(int x); int f(int x) { return x; } void g() { external(1); }",
+        language="c++",
+        mode="full",
+    )
+    assert [s.name for s in registry.call_signatures.values()] == ["f", "g"]
+
+
+@pytest.mark.parametrize(
+    ("language", "code", "expected"),
+    [
+        (
+            "c++",
+            "struct A { void f() {} virtual void g() {} static void h() {} };",
+            {
+                "f": MethodDispatchKind.NON_VIRTUAL,
+                "g": MethodDispatchKind.VIRTUAL,
+                "h": MethodDispatchKind.STATIC,
+            },
+        ),
+        (
+            "java",
+            "class A { private void f() {} void g() {} static void h() {} }",
+            {
+                "f": MethodDispatchKind.NON_VIRTUAL,
+                "g": MethodDispatchKind.VIRTUAL,
+                "h": MethodDispatchKind.STATIC,
+            },
+        ),
+    ],
+)
+def test_method_dispatch_distinguishes_instance_and_static_methods(
+    tmp_path: Path, language: str, code: str, expected: dict[str, MethodDispatchKind]
+) -> None:
+    registry = code_snippet_to_registry(code, language=language, mode="full")
+    assert {s.name: s.dispatch for s in registry.call_signatures.values()} == expected
+    _, loqi = registry_to_loqi(registry)
+    assert "staticDispatch" not in loqi
+    for dispatch in expected.values():
+        assert f"dispatch = MethodDispatchKind:{dispatch.value}" in loqi
+    situation = tmp_path / "dispatch.loqi"
+    situation.write_text(loqi, encoding="utf-8")
+    assert validate_domain_loqi(situation, "domain", tag=language.replace("c++", "cpp"))

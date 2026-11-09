@@ -1,0 +1,504 @@
+"""Типы и формальные/фактические сигнатуры из AST MeaningTree."""
+
+from __future__ import annotations
+
+from itertools import pairwise
+from typing import cast
+
+from src.ast_managers import ast_type_name
+from src.generator.registry import SituationRegistry
+from src.generator.type_conversions import STANDARD_TYPES, TypeConversionRegistry
+from src.model.situation import (
+    CallArgument,
+    CallSignature,
+    MethodDispatchKind,
+    Type,
+    TypeKind,
+    ValueCategory,
+)
+from src.types import Node
+
+_TYPE_DECLARATIONS = {
+    "class_declaration",
+    "structure_declaration",
+    "interface_declaration",
+    "enum_declaration",
+}
+_NAMED_TYPES = {
+    "user_type",
+    "class_type",
+    "structure_type",
+    "interface_type",
+    "enum_type",
+}
+_PROCEDURES = {
+    "function_declaration",
+    "method_declaration",
+    "object_constructor_declaration",
+    "object_destructor_declaration",
+}
+
+
+def generate_types_and_signatures(registry: SituationRegistry) -> None:
+    """Заполнить реестр типов и сигнатур после построения конструктов."""
+    builder = _TypeSignatureBuilder(registry)
+    builder.generate()
+
+
+def _node(value: object) -> Node | None:
+    """Распознать AST-узел среди произвольных значений JSON."""
+    if (
+        isinstance(value, dict)
+        and isinstance(value.get("id"), int)
+        and isinstance(value.get("type"), str)
+    ):
+        return cast(Node, value)
+    return None
+
+
+def _name(value: object) -> str:
+    """Прочитать строковое имя либо полное имя AST-идентификатора."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        name = value.get("repr_name") or value.get("name")
+        return name if isinstance(name, str) else ""
+    return ""
+
+
+type _MethodKey = tuple[str, tuple[str, ...]]
+
+
+def _arguments(declaration: Node) -> list[Node]:
+    """Получить параметры объявления с сохранением исходного порядка."""
+    arguments = declaration.get("arguments", [])
+    return (
+        [node for value in arguments if (node := _node(value)) is not None]
+        if isinstance(arguments, list)
+        else []
+    )
+
+
+def _modifiers(declaration: Node) -> set[str]:
+    """Прочитать строковые модификаторы объявления из AST."""
+    modifiers = declaration.get("modifiers", [])
+    return (
+        {value for value in modifiers if isinstance(value, str)}
+        if isinstance(modifiers, list)
+        else set()
+    )
+
+
+def _method_key(declaration: Node) -> _MethodKey:
+    """Сопоставить переопределения по имени и типам параметров, включая примитивы."""
+    name = (
+        "~"
+        if declaration["type"] == "object_destructor_declaration"
+        else _name(declaration.get("name"))
+    )
+    return name, tuple(
+        ast_type_name(target)
+        if (target := _node(arg.get("target_type"))) is not None
+        else "unknown"
+        for arg in _arguments(declaration)
+    )
+
+
+class _TypeSignatureBuilder:
+    def __init__(self, registry: SituationRegistry) -> None:
+        self.registry = registry
+        self.code = registry.code
+        self.conversions = TypeConversionRegistry(self.code.language)
+        self.nodes = list(self.code.nodes_cache.values())
+        self.declarations = {
+            node["id"]: node
+            for node in self.nodes
+            if node["type"] in _TYPE_DECLARATIONS
+        }
+        self.procedures = [node for node in self.nodes if node["type"] in _PROCEDURES]
+        self.definitions = {
+            declaration["id"]: node
+            for node in self.nodes
+            if (declaration := _node(node.get("declaration"))) is not None
+            and declaration["type"] in _PROCEDURES
+        }
+        self.methods: dict[str, dict[_MethodKey, tuple[bool, bool]]] = {}
+        self.type_declarations: dict[Type, Node] = {}
+
+    def _standard_type(self, node: Node) -> tuple[str, str] | None:
+        """Сопоставить сохранённый в AST тип с ID объекта языкового тега."""
+        if node["type"] not in _NAMED_TYPES | {
+            "boolean_type",
+            "int_type",
+            "float_type",
+            "character_type",
+            "string_type",
+            "no_return",
+        }:
+            return None
+        language = self.code.language
+        name = _name(node.get("name"))
+        match node["type"]:
+            case "boolean_type":
+                name = "boolean" if language == "java" else "bool"
+            case "int_type" | "float_type" | "character_type":
+                size = node.get("size")
+                if not isinstance(size, int):
+                    return None
+                if node["type"] == "int_type":
+                    if language == "python":
+                        name = "int"
+                    elif language == "java":
+                        name = {8: "byte", 16: "short", 32: "int", 64: "long"}.get(
+                            size, ""
+                        )
+                    else:
+                        name = {
+                            8: "signed char",
+                            16: "short",
+                            32: "int",
+                            64: "long",
+                        }.get(size, "")
+                        if name and node.get("unsigned"):
+                            name = "unsigned char" if size == 8 else "unsigned " + name
+                elif node["type"] == "float_type":
+                    name = (
+                        "float"
+                        if language == "python"
+                        else {32: "float", 64: "double", 80: "long double"}.get(
+                            size, ""
+                        )
+                    )
+                else:
+                    name = (
+                        "char"
+                        if language == "java"
+                        else {8: "char", 16: "char16_t", 32: "char32_t"}.get(size, "")
+                    )
+            case "string_type":
+                name = {"java": "String", "python": "str"}.get(language, "")
+            case "no_return":
+                name = "NoneType" if language == "python" else "void"
+        # Объявленный пользователем класс с именем встроенного типа не подменяем.
+        if any(
+            _name(declaration.get("name")) == name
+            for declaration in self.declarations.values()
+        ):
+            return None
+        suffix = STANDARD_TYPES[language].get(name)
+        if suffix is None:
+            return None
+        if language == "java":
+            name = name.removeprefix("java.lang.")
+        elif language == "python" and name == "None":
+            name = "NoneType"
+        return name, "type_" + suffix
+
+    def generate(self) -> None:
+        """Сначала зарегистрировать типы, затем наследование и сигнатуры."""
+        self.registry.types.clear()
+        self.registry.types_by_ast_id.clear()
+        self.registry.call_signatures.clear()
+        for declaration in self.declarations.values():
+            self._type(_node(declaration.get("type_node")))
+        for node in self.nodes:
+            self._type(node)
+        for declaration in self.declarations.values():
+            type_ = self._type(_node(declaration.get("type_node")))
+            if type_ is None:
+                continue
+            self.type_declarations[type_] = declaration
+            parents = declaration.get("parents", [])
+            if isinstance(parents, list):
+                type_.parents = [
+                    parent_type
+                    for parent in parents
+                    if (parent_type := self._type(_node(parent))) is not None
+                ]
+        for declaration in self.declarations.values():
+            type_ = self._type(_node(declaration.get("type_node")))
+            if type_ is None:
+                continue
+            methods = self._methods(type_)
+            type_.is_abstract = (
+                declaration["type"] == "interface_declaration"
+                or "abstract" in _modifiers(declaration)
+                or any(abstract for abstract, _ in methods.values())
+            )
+        for declaration in self.procedures:
+            self._signature(declaration)
+        procedure_names = {s.name for s in self.registry.call_signatures.values()}
+        for construct in self.registry.constructs.values():
+            node = construct.ast_node
+            if node["type"] not in {"function_call", "method_call"}:
+                continue
+            callee = node.get("method_name") or node.get("function")
+            callee_node = _node(callee)
+            name = _name(
+                callee_node.get("member")
+                if callee_node and callee_node["type"] == "qualified_identifier"
+                else callee
+            )
+            if name not in procedure_names:
+                continue
+            arguments = [
+                CallArgument(
+                    arg["id"],
+                    self._expression_type(arg),
+                    False,
+                    value_category=self._value_category(arg),
+                )
+                for arg in _arguments(node)
+            ]
+            for previous, following in pairwise(arguments):
+                previous.next_argument = following
+            owner = self._type(self.code.call_owner_type(node["id"]))
+            if node["type"] == "function_call" and not any(
+                s.name == name and s.owner is not None
+                for s in self.registry.call_signatures.values()
+            ):
+                owner = None
+            self.registry.call_signatures[node["id"]] = CallSignature(
+                ast_id=node["id"],
+                name=name,
+                arguments=arguments,
+                owner=owner,
+                return_type=self._expression_type(node),
+                call=construct,
+            )
+        for type_ in self.registry.types.values():
+            if type_.name.startswith("const "):
+                unqualified = self.registry.types.get(type_.name.removeprefix("const "))
+                if unqualified is not None:
+                    type_.is_abstract = unqualified.is_abstract
+        if self.code.language in {"java", "python"}:
+            for type_ in self.registry.types.values():
+                pending = list(type_.parents)
+                while pending:
+                    parent = pending.pop(0)
+                    if parent is not type_ and parent not in type_.implicitly_casts_to:
+                        type_.implicitly_casts_to.append(parent)
+                        pending.extend(parent.parents)
+        self.conversions.populate(self.registry.types.values())
+
+    def _type(self, node: Node | None) -> Type | None:
+        """Объединить употребления типов и привязать встроенные к языковому тегу."""
+        if node is None:
+            return None
+        existing = self.registry.types_by_ast_id.get(node["id"])
+        if existing is not None:
+            return existing
+        kind = TypeKind.VALUE if self.code.language == "c++" else TypeKind.REFERENCE
+        standard = self._standard_type(node)
+        domain_id: str | None = None
+        primitive = False
+        target: Type | None = None
+        if node["type"] in {"pointer_type", "reference_type"}:
+            target = self._type(_node(node.get("target_type")))
+            if target is None:
+                return None
+            kind = (
+                TypeKind.POINTER
+                if node["type"] == "pointer_type"
+                else TypeKind.REFERENCE
+            )
+            name = target.name + ("*" if kind is TypeKind.POINTER else "&")
+            if node.get("is_const"):
+                name += " const"
+        elif standard is not None:
+            name, domain_id = standard
+            primitive = (
+                self.code.language != "python"
+                and domain_id not in {"type_string", "type_object"}
+                and not (self.code.language == "java" and domain_id == "type_void")
+            )
+            if primitive or self.code.language == "c++" or domain_id == "type_void":
+                kind = TypeKind.VALUE
+            if node.get("is_const"):
+                name = "const " + name
+                domain_id = None
+        elif node["type"] not in _NAMED_TYPES or not _name(node.get("name")):
+            return None
+        else:
+            name = ast_type_name(node)
+        type_ = self.registry.types.get(name)
+        if type_ is None:
+            type_ = Type(
+                node["id"],
+                node["type"],
+                name,
+                kind,
+                is_primitive=primitive,
+                domain_id=domain_id,
+                builtin_id=standard[1] if standard is not None else None,
+                is_const=bool(node.get("is_const")),
+                target_type=target,
+            )
+            if standard is not None or node["type"] in {
+                "pointer_type",
+                "reference_type",
+            }:
+                type_.is_abstract = False
+            self.registry.types[name] = type_
+        self.registry.types_by_ast_id[node["id"]] = type_
+        return type_
+
+    def _methods(self, type_: Type) -> dict[_MethodKey, tuple[bool, bool]]:
+        """Учесть унаследованные абстрактные и виртуальные методы при переопределении."""
+        if type_.name in self.methods:
+            return self.methods[type_.name]
+        methods: dict[_MethodKey, tuple[bool, bool]] = {}
+        self.methods[type_.name] = methods
+        for parent in type_.parents:
+            for key, (abstract, virtual) in self._methods(parent).items():
+                previous = methods.get(key, (False, False))
+                methods[key] = abstract or previous[0], virtual or previous[1]
+        declaration = self.type_declarations.get(type_)
+        if declaration is None:
+            return methods
+        for procedure in self.procedures:
+            if procedure.get("parent_decl_id") != declaration["id"] or procedure[
+                "type"
+            ] not in {"method_declaration", "object_destructor_declaration"}:
+                continue
+            key = _method_key(procedure)
+            modifiers = _modifiers(procedure)
+            abstract = "abstract" in modifiers
+            virtual = (
+                abstract
+                or "virtual" in modifiers
+                or methods.get(key, (False, False))[1]
+            )
+            methods[key] = abstract, virtual
+        return methods
+
+    def _signature(self, declaration: Node) -> None:
+        """Собрать параметры и ссылки сигнатуры на владельца, результат и тело."""
+        definition = self.definitions.get(declaration["id"])
+        procedure_body = (
+            self.registry.get_construct_for(definition["id"])
+            if definition is not None
+            else None
+        )
+        if procedure_body is None:
+            return
+        owner = self._type(self.code.procedure_owner_type(declaration))
+        prototype = next(
+            (
+                node
+                for node in self.procedures
+                if node["type"] == "method_declaration"
+                and self.code.procedure_key(node)
+                == self.code.procedure_key(declaration)
+            ),
+            declaration,
+        )
+        prototype_arguments = _arguments(prototype)
+        arguments: list[CallArgument] = []
+        for index, argument in enumerate(_arguments(declaration)):
+            arguments.append(
+                CallArgument(
+                    argument["id"],
+                    self._type(_node(argument.get("target_type"))),
+                    argument.get("initial") is not None
+                    or (
+                        index < len(prototype_arguments)
+                        and prototype_arguments[index].get("initial") is not None
+                    ),
+                )
+            )
+        for previous, following in pairwise(arguments):
+            previous.next_argument = following
+        modifiers = _modifiers(declaration) | _modifiers(prototype)
+        if owner is None or "static" in modifiers:
+            dispatch = MethodDispatchKind.STATIC
+        elif declaration["type"] == "object_constructor_declaration" or (
+            self.code.language == "java" and "private" in modifiers
+        ):
+            dispatch = MethodDispatchKind.NON_VIRTUAL
+        elif self.code.language == "c++":
+            key = _method_key(prototype)
+            dispatch = (
+                MethodDispatchKind.VIRTUAL
+                if self._methods(owner).get(key, (False, False))[1]
+                else MethodDispatchKind.NON_VIRTUAL
+            )
+        else:
+            dispatch = MethodDispatchKind.VIRTUAL
+        signature = CallSignature(
+            ast_id=declaration["id"],
+            name=self.code.procedure_name(declaration) or "",
+            dispatch=dispatch,
+            arguments=arguments,
+            owner=owner,
+            return_type=self._type(_node(declaration.get("return_type"))),
+            procedure_body=procedure_body,
+        )
+        self.registry.call_signatures[signature.ast_id] = signature
+
+    def _expression_type(self, node: Node | None) -> Type | None:
+        """Найти тип аргумента по AST и объявлениям, не подменяя его типом параметра."""
+        if node is None:
+            return None
+        for field in ("target_type", "real_type"):
+            if (type_ := self._type(_node(node.get(field)))) is not None:
+                return type_
+        match node["type"]:
+            case "identifier" | "self_reference":
+                return self._type(self.code.expression_type_node(node["id"]))
+            case "parenthesized_expression":
+                return self._expression_type(_node(node.get("expression")))
+            case "function_call" | "method_call":
+                declaration_id = node.get("resolved_declaration_id")
+                declaration = (
+                    self.code.get_node_by_id(declaration_id)
+                    if isinstance(declaration_id, int)
+                    else None
+                )
+                return (
+                    self._type(_node(declaration.get("return_type")))
+                    if declaration
+                    else None
+                )
+            case "int_literal":
+                type_node: Node = {
+                    "id": node["id"],
+                    "type": "int_type",
+                    "size": 64 if node.get("is_long") else 32,
+                    "unsigned": bool(node.get("is_unsigned")),
+                }
+            case "float_literal":
+                type_node = {
+                    "id": node["id"],
+                    "type": "float_type",
+                    "size": 64 if node.get("is_double", True) else 32,
+                }
+            case "bool_literal":
+                type_node = {"id": node["id"], "type": "boolean_type"}
+            case "string_literal" if self.code.language in {"java", "python"}:
+                type_node = {"id": node["id"], "type": "string_type"}
+            case _:
+                return None
+        return self._type(type_node)
+
+    def _value_category(self, node: Node) -> ValueCategory:
+        """Определить категорию простого аргумента C++, оставляя прочие случаи unknown."""
+        if self.code.language != "c++":
+            return ValueCategory.UNKNOWN
+        match node["type"]:
+            case "identifier":
+                if self._expression_type(node) is not None:
+                    return ValueCategory.LVALUE
+            case "string_literal":
+                return ValueCategory.LVALUE
+            case "int_literal" | "float_literal" | "bool_literal" | "char_literal":
+                return ValueCategory.RVALUE
+            case "parenthesized_expression":
+                if (inner := _node(node.get("expression"))) is not None:
+                    return self._value_category(inner)
+            case "function_call" | "method_call":
+                return_type = self._expression_type(node)
+                # Текущий AST не различает T& и T&&: категорию ссылочного результата не угадываем.
+                if return_type is not None and return_type.ast_type != "reference_type":
+                    return ValueCategory.RVALUE
+        return ValueCategory.UNKNOWN

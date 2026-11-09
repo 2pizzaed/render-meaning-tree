@@ -224,7 +224,11 @@ def _statement_ttl(statement: SituationRegistry, loqi: str) -> str:
     with tempfile.TemporaryDirectory(prefix="statement-", dir=config.temp_root) as directory:
         loqi_path = Path(directory) / "statement.loqi"
         loqi_path.write_text(loqi, encoding="utf-8")
-        ttl = domain_to_rdf(config.model_dir, domain_loqi=loqi_path)
+        ttl = domain_to_rdf(
+            config.model_dir,
+            domain_loqi=loqi_path,
+            tag=statement.code.language.replace("c++", "cpp"),
+        )
     if not isinstance(ttl, str) or not ttl.strip():
         raise QuestionTemplateError("its_DomainModel не выгрузил ситуацию в RDF (domain-to-rdf)")
     return ttl

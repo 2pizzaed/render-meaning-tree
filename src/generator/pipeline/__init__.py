@@ -29,6 +29,7 @@ from src.generator.problems import (
 )
 from src.generator.registry import SituationRegistry
 from src.generator.skills import ERRORNEOUS_SKILLS
+from src.generator.type_signatures import generate_types_and_signatures
 from src.generator.value_annotations import (
     ValueAnnotationError,
     bind_value_annotations,
@@ -79,6 +80,7 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
         "load_rules",
         "generate_constructs",
         "fill_actions",
+        "generate_types_and_signatures",
         "bind_value_annotations",
         "create_default_situation",
         "assign_default_values",
@@ -249,6 +251,10 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
         return group
 
     def _locate_construct_declaration(self, node: Node) -> ConstructDeclaration | None:
+        # Конструктор и деструктор имеют ту же структуру declaration/body,
+        # поэтому используют существующее правило определения процедуры.
+        if node["type"] in {"object_constructor_definition", "object_destructor_definition"}:
+            return next((rule for rule in self.registry.rules if rule.name == "func_def_structure"), None)
         return locate_construct_declaration_by_ast_node(
             node,
             self.registry.rules,
@@ -380,6 +386,10 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
         for construct in self.registry.constructs.values():
             self._fill_construct_actions(construct)
         self._promote_procedural_entry_body_to_root()
+
+    def generate_types_and_signatures(self) -> None:
+        """Собрать пользовательские типы и сигнатуры объявлений из AST."""
+        generate_types_and_signatures(self.registry)
 
     def _fill_construct_actions(self, construct: Construct) -> None:
         automaton = ConstructTransitionAutomaton(construct.rule)

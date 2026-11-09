@@ -128,6 +128,24 @@ enum MethodDispatchKind {
 	EN.localizedName = "call dispatch kind" ;
 ]
 
+enum ValueCategory {
+	unknown [
+		RU.localizedName = "неизвестная категория выражения" ;
+		EN.localizedName = "unknown value category" ;
+	],
+	lvalue [
+		RU.localizedName = "выражение, обозначающее объект (lvalue)" ;
+		EN.localizedName = "lvalue expression" ;
+	],
+	rvalue [
+		RU.localizedName = "выражение со значением или объектом для перемещения (rvalue)" ;
+		EN.localizedName = "rvalue expression" ;
+	],
+} [
+	RU.localizedName = "категория значения выражения" ;
+	EN.localizedName = "expression value category" ;
+]
+
 // -------- Правила предметной области --------
 
 class AbstractSpec {
@@ -245,24 +263,6 @@ class Type : ASTEntity {
 } [
 	RU.localizedName = "тип данных" ;
 	EN.localizedName = "type" ;
-]
-
-enum ValueCategory {
-	unknown [
-		RU.localizedName = "неизвестная категория выражения" ;
-		EN.localizedName = "unknown value category" ;
-	],
-	lvalue [
-		RU.localizedName = "выражение, обозначающее объект (lvalue)" ;
-		EN.localizedName = "lvalue expression" ;
-	],
-	rvalue [
-		RU.localizedName = "выражение со значением или объектом для перемещения (rvalue)" ;
-		EN.localizedName = "rvalue expression" ;
-	],
-} [
-	RU.localizedName = "категория значения выражения" ;
-	EN.localizedName = "expression value category" ;
 ]
 
 class CallArgument {

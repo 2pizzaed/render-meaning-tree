@@ -52,7 +52,9 @@ def serialize_domain_objects_to_loqi(
     variables: dict[str, Any] | None = None,
     decorators: Iterable[LoqiDecorator] | None = None,
 ) -> tuple[LoqiSerializer, str]:
-    serializer = serialize_domain_objects(objects, variables=variables, decorators=decorators)
+    serializer = serialize_domain_objects(
+        objects, variables=variables, decorators=decorators
+    )
     return serializer, serializer.render()
 
 
@@ -61,6 +63,7 @@ def registry_to_loqi(
     *,
     variables: dict[str, Any] | None = None,
 ) -> tuple[LoqiSerializer, str]:
+    """Экспортировать ситуацию вместе с типами и сигнатурами процедур."""
     # В unit-тестах code бывает заглушкой: локализованные имена без кода не строятся.
     code = registry.code if isinstance(registry.code, CodeManager) else None
     return serialize_domain_objects_to_loqi(

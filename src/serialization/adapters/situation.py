@@ -8,7 +8,16 @@ from src.model.rules import (
     ConstructDeclaration,
     TransitionDeclaration,
 )
-from src.model.situation import Action, Construct, SemanticValue, TraceAct, TraceState
+from src.model.situation import (
+    Action,
+    CallArgument,
+    CallSignature,
+    Construct,
+    SemanticValue,
+    TraceAct,
+    TraceState,
+    Type,
+)
 from src.serialization.adapters.rules import OPTIONAL_BOOL_VALUES
 from src.serialization.loqi import (
     LoqiAdapter,
@@ -18,6 +27,101 @@ from src.serialization.loqi import (
     RelationshipLink,
     _normalize_object_name,
 )
+
+
+def _type_reference(type_: Type) -> Type | LoqiObjectRef:
+    """Сослаться на предопределённый тип без повторного объявления в ситуации."""
+    return LoqiObjectRef(type_.domain_id) if type_.domain_id is not None else type_
+
+
+class TypeAdapter:
+    def object_name(self, obj: Type) -> str:
+        return f"type_ast{obj.ast_id}"
+
+    def type_name(self, obj: Type) -> str:
+        return "Type"
+
+    def describe(self, obj: Type, ctx: LoqiAdapterContext) -> LoqiObjectSpec:
+        properties = [
+            ctx.property("ast_id", obj.ast_id),
+            ctx.property("ast_type", obj.ast_type),
+            ctx.property("name", obj.name),
+            ctx.property("kind", obj.kind),
+            ctx.property("is_primitive", obj.is_primitive),
+        ]
+        if obj.is_abstract is not None:
+            properties.append(ctx.property("is_abstract", obj.is_abstract))
+        return LoqiObjectSpec(
+            properties=tuple(properties),
+            relationship_links=(
+                *(
+                    ctx.relationship("hasParentType", _type_reference(parent))
+                    for parent in obj.parents
+                ),
+                *(
+                    ctx.relationship("implicitlyCastsTo", _type_reference(target))
+                    for target in obj.implicitly_casts_to
+                ),
+            ),
+        )
+
+
+class CallArgumentAdapter:
+    def object_name(self, obj: CallArgument) -> str:
+        return f"call_argument_ast{obj.ast_id}"
+
+    def type_name(self, obj: CallArgument) -> str:
+        return "CallArgument"
+
+    def describe(self, obj: CallArgument, ctx: LoqiAdapterContext) -> LoqiObjectSpec:
+        relationships: list[RelationshipLink] = []
+        if obj.type is not None:
+            relationships.append(ctx.relationship("hasType", _type_reference(obj.type)))
+        if obj.next_argument is not None:
+            relationships.append(
+                ctx.relationship("directlyBeforeOf", obj.next_argument)
+            )
+        return LoqiObjectSpec(
+            properties=(
+                ctx.property("isDefault", obj.is_default),
+                ctx.property("value_category", obj.value_category),
+            ),
+            relationship_links=tuple(relationships),
+        )
+
+
+class CallSignatureAdapter:
+    def object_name(self, obj: CallSignature) -> str:
+        return f"call_signature_ast{obj.ast_id}"
+
+    def type_name(self, obj: CallSignature) -> str:
+        return "CallSignature"
+
+    def describe(self, obj: CallSignature, ctx: LoqiAdapterContext) -> LoqiObjectSpec:
+        relationships: list[RelationshipLink] = []
+        for name, target in (
+            ("hasOwner", _type_reference(obj.owner) if obj.owner is not None else None),
+            (
+                "hasReturnType",
+                _type_reference(obj.return_type)
+                if obj.return_type is not None
+                else None,
+            ),
+            ("belongsToProcedureBody", obj.procedure_body),
+            ("belongsToCall", obj.call),
+            ("hasArguments", obj.arguments[0] if obj.arguments else None),
+        ):
+            if target is not None:
+                relationships.append(ctx.relationship(name, target))
+        return LoqiObjectSpec(
+            properties=(
+                ctx.property("name", obj.name),
+                ctx.property("dispatch", obj.dispatch),
+                ctx.property("requiredArgCount", obj.required_arg_count),
+                ctx.property("totalArgCount", obj.total_arg_count),
+            ),
+            relationship_links=tuple(relationships),
+        )
 
 
 class ConstructAdapter:
@@ -179,6 +283,9 @@ class SemanticValueAdapter:
 
 def build_situation_loqi_adapters() -> dict[type[Any], LoqiAdapter[Any]]:
     return {
+        Type: TypeAdapter(),
+        CallArgument: CallArgumentAdapter(),
+        CallSignature: CallSignatureAdapter(),
         Construct: ConstructAdapter(),
         Action: ActionAdapter(),
         TraceAct: TraceActAdapter(),

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any, Protocol
 
 from src.ast_managers import CodeManager
@@ -39,6 +40,76 @@ class OrderedChain[T](Protocol):
 
     @property
     def chain_order(self) -> int: ...
+
+
+class TypeKind(StrEnum):
+    VALUE = "value"
+    POINTER = "pointer"
+    REFERENCE = "reference"
+
+
+class MethodDispatchKind(StrEnum):
+    UNKNOWN = "unknown"
+    STATIC = "static"
+    NON_VIRTUAL = "non_virtual"
+    VIRTUAL = "virtual"
+
+
+class ValueCategory(StrEnum):
+    UNKNOWN = "unknown"
+    LVALUE = "lvalue"
+    RVALUE = "rvalue"
+
+
+@dataclass(eq=False, slots=True)
+class Type:
+    """Тип из AST; одинаковые употребления разделяют один объект ситуации."""
+
+    ast_id: int
+    ast_type: str
+    name: str
+    kind: TypeKind
+    is_abstract: bool | None = None
+    is_primitive: bool = False
+    parents: list[Type] = field(default_factory=list)
+    implicitly_casts_to: list[Type] = field(default_factory=list)
+    # Предопределённый объект языкового тега: экспортируется ссылкой, без объявления.
+    domain_id: str | None = None
+    # Структура C++-типа для правил преобразования; в LOQI выводятся готовые связи.
+    builtin_id: str | None = None
+    is_const: bool = False
+    target_type: Type | None = None
+
+
+@dataclass(eq=False, slots=True)
+class CallArgument:
+    ast_id: int
+    type: Type | None
+    is_default: bool
+    next_argument: CallArgument | None = None
+    value_category: ValueCategory = ValueCategory.UNKNOWN
+
+
+@dataclass(eq=False, slots=True)
+class CallSignature:
+    """Формальная сигнатура с телом либо фактическая с местом вызова."""
+
+    ast_id: int
+    name: str
+    arguments: list[CallArgument]
+    dispatch: MethodDispatchKind = MethodDispatchKind.UNKNOWN
+    owner: Type | None = None
+    return_type: Type | None = None
+    procedure_body: Construct | None = None
+    call: Construct | None = None
+
+    @property
+    def required_arg_count(self) -> int:
+        return sum(not argument.is_default for argument in self.arguments)
+
+    @property
+    def total_arg_count(self) -> int:
+        return len(self.arguments)
 
 
 @dataclass(slots=True)

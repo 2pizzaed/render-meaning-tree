@@ -7,7 +7,14 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self
 from src.ast_managers import CodeManager
 from src.generator.problems import DEFAULT_SEED
 from src.model.rules import ConstructDeclaration, InterruptionType
-from src.model.situation import Action, Construct, TraceAct, TraceState
+from src.model.situation import (
+    Action,
+    CallSignature,
+    Construct,
+    TraceAct,
+    TraceState,
+    Type,
+)
 from src.pipeline import PipelineRegistry
 
 if TYPE_CHECKING:
@@ -39,6 +46,9 @@ class SituationRegistry(PipelineRegistry):
     )
     variables: dict[str, Any] = field(default_factory=dict)
     utilities: set[Any] = field(default_factory=set)
+    types: dict[str, Type] = field(default_factory=dict)
+    types_by_ast_id: dict[int, Type] = field(default_factory=dict)
+    call_signatures: dict[int, CallSignature] = field(default_factory=dict)
     # Конструкт тела точки входа, поднятый до корня, и AST id, под которыми он ищется.
     redirected_root: Construct | None = None
     redirected_root_lookup_ids: set[int] = field(default_factory=set)
@@ -82,6 +92,12 @@ class SituationRegistry(PipelineRegistry):
             self.trace_state,
             *self.trace_acts,
             *self.utilities,
+            *(
+                type_
+                for type_ in self.types.values()
+                if type_.domain_id is None
+            ),
+            *self.call_signatures.values(),
         ]
 
     def all_actions(self) -> list[Action]:
@@ -201,7 +217,8 @@ class SituationRegistry(PipelineRegistry):
         выполнения действия (итерация цикла, повторный вызов) равны первому.
         """
         return next(
-            (index for index, act in enumerate(self.trace_acts) if act is trace_act), None
+            (index for index, act in enumerate(self.trace_acts) if act is trace_act),
+            None,
         )
 
     def remember_action_order(self, action: Action) -> None:

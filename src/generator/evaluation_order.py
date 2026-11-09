@@ -28,7 +28,11 @@ def collect_steps(node: Node, language: str) -> list[Node]:
     """Шаги строгой цепочки: вызовы и якоря неупорядоченных групп."""
     node_type = node.get("type")
     if node_type in _CALL_TYPES:
-        callee = [_as_node(node.get("object")), _as_node(node.get("function"))]
+        callee = [
+            _as_node(node.get("receiver")),
+            _as_node(node.get("object")),
+            _as_node(node.get("function")),
+        ]
         children = [child for child in callee if child is not None]
         return [*_concat(children + _node_list(node.get("arguments")), language), node]
 

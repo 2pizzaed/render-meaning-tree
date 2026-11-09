@@ -8,6 +8,7 @@ from src.generator.pipeline import LearningProblemGeneratorPipeline
 from src.generator.serialization import registry_to_loqi
 from src.generator.utilities import code_snippet_to_registry
 from src.model.situation import MethodDispatchKind, TypeKind
+from src.serialization.loqi import LoqiEnumLiteral
 from src.tpg_domain import ReasoningResult, validate_domain_loqi
 from src.types import SupportedProgrammingLanguage
 from test.playground.app import load_situation
@@ -312,8 +313,69 @@ def test_constructors_overloads_and_virtual_destructors() -> None:
     )
 
 
+def test_each_call_has_its_own_actual_signature(tmp_path: Path) -> None:
+    registry = code_snippet_to_registry(
+        "def f(x: int, y: int = 0) -> int:\n    return x\nf(1)\nf(2, 3)\n",
+        language="python",
+        mode="full",
+    )
+    signatures = list(registry.call_signatures.values())
+    definitions = [s for s in signatures if s.procedure_body is not None]
+    calls = [s for s in signatures if s.call is not None]
+    assert len(definitions) == 1 and len(calls) == 2
+    assert definitions[0].call is None
+    assert definitions[0].required_arg_count == 1
+    assert definitions[0].total_arg_count == 2
+    assert [s.total_arg_count for s in calls] == [1, 2]
+    assert all(s.procedure_body is None for s in calls)
+    assert all(s.dispatch is MethodDispatchKind.UNKNOWN for s in calls)
+    assert all(not a.is_default for s in calls for a in s.arguments)
+    assert all(a.type is registry.types["int"] for s in calls for a in s.arguments)
+    serializer, loqi = registry_to_loqi(registry)
+    assert "call_argument_count" not in loqi
+    for signature in calls:
+        assert signature.call is not None
+        obj = serializer.loqi_object_by_name(serializer.object_name(signature) or "")
+        assert obj is not None
+        assert {link.name for link in obj.relationship_links} >= {
+            "belongsToCall",
+            "hasArguments",
+        }
+        assert "belongsToProcedureBody" not in {
+            link.name for link in obj.relationship_links
+        }
+        assert next(
+            prop.value for prop in obj.properties if prop.name == "dispatch"
+        ) == LoqiEnumLiteral("MethodDispatchKind", "unknown")
+    clone = registry.clone()
+    for original in calls:
+        cloned = clone.call_signatures[original.ast_id]
+        assert original.call is not None
+        assert cloned.call is clone.constructs[original.call.ast_id]
+        assert cloned.call is not original.call
+        assert cloned.arguments[0].type is clone.types["int"]
+    situation = tmp_path / "calls.loqi"
+    situation.write_text(loqi, encoding="utf-8")
+    assert validate_domain_loqi(situation, "domain", tag="python")
 
 
+def test_call_argument_types_follow_lexical_scope_and_nested_returns() -> None:
+    registry = code_snippet_to_registry(
+        "int f(int x) { return x; } "
+        "void g(double x) { int y=1; f(y); f(x); f(f(y)); f(); }",
+        language="c++",
+        mode="full",
+    )
+    calls = [s for s in registry.call_signatures.values() if s.call is not None]
+    assert len(calls) == 5
+    assert sorted(s.total_arg_count for s in calls) == [0, 1, 1, 1, 1]
+    assert sorted(a.type.name for s in calls for a in s.arguments if a.type) == [
+        "double",
+        "int",
+        "int",
+        "int",
+    ]
+    assert all(s.procedure_body is None for s in calls)
 
 
 def test_bodyless_declarations_are_not_definition_signatures() -> None:
@@ -360,3 +422,15 @@ def test_method_dispatch_distinguishes_instance_and_static_methods(
     situation = tmp_path / "dispatch.loqi"
     situation.write_text(loqi, encoding="utf-8")
     assert validate_domain_loqi(situation, "domain", tag=language.replace("c++", "cpp"))
+
+
+def test_unknown_actual_argument_type_is_not_copied_from_parameter() -> None:
+    registry = code_snippet_to_registry(
+        "def f(x: int):\n    pass\ndef g(y):\n    f(y)\n",
+        language="python",
+        mode="full",
+    )
+    call = next(s for s in registry.call_signatures.values() if s.call is not None)
+    assert call.arguments[0].type is None
+    _, loqi = registry_to_loqi(registry)
+    assert "call_argument_count" not in loqi

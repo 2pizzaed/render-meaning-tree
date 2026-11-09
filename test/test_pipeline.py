@@ -90,7 +90,7 @@ def test_domain_pipeline_build_construct_keeps_procedure_noop_rule():
     assert construct.rule.name == "procedure"
 
 
-def test_domain_pipeline_build_construct_keeps_inline_construct_with_explicit_actions():
+def test_domain_pipeline_build_construct_keeps_inline_construct_with_explicit_actions(monkeypatch):
     manager = Mock(language="python")
     manager.program_procedure_definition.return_value = {"id": 1, "type": "function_definition"}
     manager.ast.instanceof.return_value = False
@@ -100,6 +100,7 @@ def test_domain_pipeline_build_construct_keeps_inline_construct_with_explicit_ac
         "type": "call_node",
     }
     pipeline = LearningProblemGeneratorPipeline.from_code(manager)
+    monkeypatch.setattr(pipeline, "_calls_program_procedure", lambda call_id: True)
     pipeline.registry.rules = [
         ConstructDeclaration(
             name="call",
@@ -1020,7 +1021,8 @@ def test_domain_pipeline_fill_actions_materializes_external_noop_outside_program
 
     pipeline.fill_actions()
 
-    assert [action.rule.role for action in pipeline.registry.get_actions_for(15)] == ["func"]
+    assert [action.rule.role for action in construct.actions] == ["BEGIN", "func", "END"]
+    assert not pipeline.registry.get_actions_for(15)
 
 
 def test_situation_registry_clone_is_independent_situation():

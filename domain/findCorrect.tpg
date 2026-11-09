@@ -1,4 +1,169 @@
-lambda applyInterruptionMode(E: EffectDeclaration, S: TraceState) =
+// Сигнатуры принадлежат своему месту вызова либо телу определения.
+// Сопоставление не использует ast_id вызова для выбора процедуры.
+lambda callSignatureOf(call: ConcreteConstruct) = find CallSignature actual {
+    $actual=>belongsToCall(call)
+};
+
+lambda signatureCandidate(actual: CallSignature, formal: CallSignature) =
+    formal=>belongsToProcedureBody() and
+    actual.name == formal.name and
+    actual.totalArgCount >= formal.requiredArgCount and
+    actual.totalArgCount <= formal.totalArgCount and
+    (
+        not actual=>hasOwner() and not formal=>hasOwner() or
+        actual=>hasOwner() and formal=>hasOwner() and (
+            actual->hasOwner == formal->hasOwner or
+            actual->hasOwner=>inheritedFrom(formal->hasOwner)
+        )
+    ) and (
+        not actual=>hasReturnType() or not formal=>hasReturnType() or
+        actual->hasReturnType == formal->hasReturnType or
+        formal->hasReturnType=>implicitlyCastsTo(actual->hasReturnType)
+    );
+
+// Цепочки сравниваются параллельно: соответствие аргументов не зависит от AST id.
+lambda argumentFits(actual: CallArgument, formal: CallArgument) =
+    not actual=>hasType() or not formal=>hasType() or
+    actual->hasType == formal->hasType or
+    actual->hasType=>implicitlyCastsTo(formal->hasType);
+
+lambda argumentExact(actual: CallArgument, formal: CallArgument) =
+    not actual=>hasType() and not formal=>hasType() or
+    actual=>hasType() and formal=>hasType() and actual->hasType == formal->hasType;
+
+fragment argumentsMatch(actual: CallSignature, formal: CallSignature) {
+    ask (not actual=>hasArguments()) out false else { conclude: true; };
+    var actualArg: CallArgument = actual->hasArguments;
+    var formalArg: CallArgument = formal->hasArguments;
+    while (argumentFits(actualArg, formalArg) and actualArg=>directlyBeforeOf() and formalArg=>directlyBeforeOf()) {
+        body -> {
+            eval({
+                actualArg = actualArg->directlyBeforeOf;
+                formalArg = formalArg->directlyBeforeOf;
+            });
+            conclude: null;
+        }
+        true, false, null -> out;
+    };
+    ask (argumentFits(actualArg, formalArg) and not actualArg=>directlyBeforeOf()) out true else { conclude: false; };
+    conclude: true;
+}
+
+// Точное соответствие проверяется отдельно от допустимости преобразования.
+fragment exactArgumentsMatch(actual: CallSignature, formal: CallSignature) {
+    ask (not actual=>hasArguments()) out false else { conclude: true; };
+    var actualExact: CallArgument = actual->hasArguments;
+    var formalExact: CallArgument = formal->hasArguments;
+    while (argumentExact(actualExact, formalExact) and actualExact=>directlyBeforeOf() and formalExact=>directlyBeforeOf()) {
+        body -> {
+            eval({
+                actualExact = actualExact->directlyBeforeOf;
+                formalExact = formalExact->directlyBeforeOf;
+            });
+            conclude: null;
+        }
+        true, false, null -> out;
+    };
+    ask (argumentExact(actualExact, formalExact) and not actualExact=>directlyBeforeOf()) out true else { conclude: false; };
+    conclude: true;
+}
+
+// Переопределение сравнивает весь список формальных параметров,
+// включая параметры, которые в этом вызове берутся по умолчанию.
+fragment sameParameterTypes(inherited: CallSignature, overriding: CallSignature) {
+    ask (inherited.totalArgCount == overriding.totalArgCount) out true else { conclude: false; };
+    ask (inherited=>hasArguments()) out true else { conclude: true; };
+    var inheritedParameter: CallArgument = inherited->hasArguments;
+    var overridingParameter: CallArgument = overriding->hasArguments;
+    while (
+        (not inheritedParameter=>hasType() and not overridingParameter=>hasType() or
+         inheritedParameter=>hasType() and overridingParameter=>hasType() and
+         inheritedParameter->hasType == overridingParameter->hasType) and
+        inheritedParameter=>directlyBeforeOf() and overridingParameter=>directlyBeforeOf()
+    ) {
+        body -> {
+            eval({
+                inheritedParameter = inheritedParameter->directlyBeforeOf;
+                overridingParameter = overridingParameter->directlyBeforeOf;
+            });
+            conclude: null;
+        }
+        null -> out;
+    };
+    ask (
+        not inheritedParameter=>hasType() and not overridingParameter=>hasType() or
+        inheritedParameter=>hasType() and overridingParameter=>hasType() and
+        inheritedParameter->hasType == overridingParameter->hasType
+    ) out true else { conclude: false; };
+    conclude: true;
+}
+
+// Унаследованный метод уступает применимому определению с теми же параметрами
+// в более близком классе. Это не задаёт приоритет между разными перегрузками.
+fragment findMoreSpecificOwner(actual: CallSignature, formal: CallSignature, preferred: CallSignature) {
+    ask (formal=>hasOwner()) out true else { conclude: null; };
+    cycle or (
+        signatureCandidate(actual, $specialized) and $specialized=>hasOwner() and
+        $specialized->hasOwner=>inheritedFrom(formal->hasOwner) and
+        $specialized.totalArgCount == formal.totalArgCount
+    ) with CallSignature specialized {
+        body -> {
+            `fragment`:sameParameterTypes(formal, specialized) {
+                true -> { conclude: true with (preferred = specialized); }
+                false -> { conclude: null; }
+            };
+        }
+        true, false, null -> { conclude: null; }
+    };
+}
+
+
+// Сначала точное соответствие типов, затем допустимые приведения.
+// mutex требует единственного подходящего определения, а не первого в файле.
+fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct) {
+    var actualSignature: CallSignature = callSignatureOf(call) out true else {
+        conclude: error [exception = true; exceptionName = "MissingCallSignature";];
+    };
+    var boundSignature: CallSignature = actualSignature;
+    cycle mutex (signatureCandidate(actualSignature, $formal)) with CallSignature formal {
+        body -> {
+            var exactOwner: CallSignature = formal;
+            `fragment`:findMoreSpecificOwner(actualSignature, formal, exactOwner) out null;
+            ask (exactOwner == formal) out true else { conclude: null; };
+            `fragment`:exactArgumentsMatch(actualSignature, formal) {
+                true -> { conclude: true with (boundSignature = formal); }
+                false -> { conclude: null; }
+            };
+        }
+        true -> {
+            eval(definition = boundSignature->belongsToProcedureBody);
+            conclude: null;
+        }
+        false, null -> {
+            cycle mutex (signatureCandidate(actualSignature, $compatible)) with CallSignature compatible {
+                body -> {
+                    var compatibleOwner: CallSignature = compatible;
+                    `fragment`:findMoreSpecificOwner(actualSignature, compatible, compatibleOwner) out null;
+                    ask (compatibleOwner == compatible) out true else { conclude: null; };
+                    `fragment`:argumentsMatch(actualSignature, compatible) {
+                        true -> { conclude: true with (boundSignature = compatible); }
+                        false -> { conclude: null; }
+                    };
+                }
+                true -> {
+                    eval(definition = boundSignature->belongsToProcedureBody);
+                    conclude: null;
+                }
+                false, null -> {
+                    conclude: error [exception = true; exceptionName = "AmbiguousOrMissingProcedure";];
+                }
+            };
+        }
+    };
+}
+
+
+lambda applyInterruptionMode(E: Effect, S: TraceState) =
     E.interruption_start != InterruptionType:none ? 
             S.interruption_mode = E.interruption_start // начинается новое прерывание
         : (
@@ -247,36 +412,8 @@ fragment findLastTracedAction(last: TraceAct) {
         } out true else {conclude : error [exception = true;];};
         conclude: true with (last = possibleLast);
     };
-    // Если последнее действие - это добавление в стек вызовов (прыжок в функцию).
-    // BEGIN-акты исключены: у BEGIN-акта preorder-конструкта hasTransition хранит
-    // переход к ОТЛОЖЕННОМУ действию, а не переход, по которому вошли в этот акт.
-    ask (last->hasAction->derivedFrom.role != "BEGIN" and
-        last=>hasTransition() and last->hasTransition=>hasEffects() and 
-        last->hasTransition->hasEffects.call_stack != CallStackAction:none
-    ) out false else {
-        // Ищем начало тела функции и создаем акт вызова функции.
-        // Рекурсия допустима: BEGIN открывает новый кадр (сам акт вызова callPrev),
-        // и акты вложенной активации сопоставляются только внутри своего кадра
-        var callAction: ConcreteAction = find ConcreteAction a {
-            $a->derivedFrom.role == "BEGIN" and
-            $a.ast_id == last->hasAction.ast_id
-        } out true else {conclude : error [exception = true;];};
-
-        var callPrev: TraceAct = last;
-        conclude : true with ({
-            last = +obj : TraceAct (
-                {
-                    hasAction(callAction);
-                    inFrame(frameAfter(callPrev));
-                    (callAction=>hasValue()) ? hasValue(findUnusedValue(callAction));
-                }
-            );
-            if (callAction=>hasValue()) last->hasValue.used = true;
-            if (callAction->derivedFrom=>hasEffects()) applyInterruptionMode(callAction->derivedFrom->hasEffects, S);
-            if (callAction=>hasEffects()) applyInterruptionMode(callAction->hasEffects, S);
-            callPrev +=> directlyBeforeOf(last);
-        });
-    };
+    // Вход в вызванное определение выполняется в classifyAction после
+    // сопоставления сигнатур; повторно связывать вызов здесь не требуется.
     // Иначе, P и есть последнее корректное действие для поиска следующего
     conclude : null;
 }
@@ -408,6 +545,13 @@ fragment unfoldNewConstruct(C: ConcreteConstruct) {
 }
 
 fragment classifyAction(N: ConcreteAction) {
+    // Определение процедуры выбирает граф, а не AST id действия func.
+    ask (N->derivedFrom.role == "func" and N->belongsTo->derivedFrom.name == "func_call_structure") out false else {
+        var called: ConcreteConstruct = N->belongsTo;
+        var boundDefinition: ConcreteConstruct = called;
+        `fragment`:resolveCall(called, boundDefinition) out null;
+        `fragment`:unfoldNewConstruct(boundDefinition);
+    };
     // если действие является непрозрачным
     ask (N->derivedFrom.is_opaque) {
         true -> {

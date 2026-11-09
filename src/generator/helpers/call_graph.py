@@ -15,32 +15,38 @@ class CallSite:
     call: Construct
     # Ближайшая объемлющая функция или корень программы.
     caller: Construct
-    # Функция, в которую раскрывается действие func вызова.
+    # Возможная цель для планирования; исполняемую процедуру выбирает TPG.
     callee: Construct
 
 
 def call_graph(registry: SituationRegistry) -> list[CallSite]:
-    """Места вызова пользовательских функций.
+    """Консервативный граф возможных вызовов для планирования значений.
 
-    Связь «вызов -> определение» уже построена генератором: конструкт вызова есть
-    только у пользовательской функции, а его действие func раскрывается в её конструкт.
+    Перегрузки с одним именем остаются кандидатами: здесь не выбирается
+    исполняемое определение и не создаётся связь вызова с телом в ситуации.
     """
-    ast = registry.code.ast
     sites: list[CallSite] = []
-    for construct in registry.constructs.values():
-        if "call" not in construct.rule.kind_classes:
+    signatures = list(registry.call_signatures.values())
+    for actual in signatures:
+        if actual.call is None:
             continue
-        callee = next(
-            (
-                target
-                for action in construct.actions
-                if (target := action.expands_to()) is not None
-                and is_function_construct(ast, target)
-            ),
-            None,
-        )
-        if callee is not None:
-            sites.append(CallSite(construct, enclosing_function(registry, construct), callee))
+        owners = [actual.owner]
+        for owner in owners:
+            if owner is not None:
+                owners.extend(
+                    parent for parent in owner.parents if parent not in owners
+                )
+        for formal in signatures:
+            body = formal.procedure_body
+            if body is None or formal.name != actual.name or formal.owner not in owners:
+                continue
+            callee = body
+            if is_function_construct(registry.code.ast, callee):
+                sites.append(
+                    CallSite(
+                        actual.call, enclosing_function(registry, actual.call), callee
+                    )
+                )
     return sites
 
 

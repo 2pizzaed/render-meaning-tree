@@ -790,7 +790,7 @@ CHECK_CASES: list[Any] = [
         language="python",
         code=FUNCTION_CALL,
         advance_to=(5, "BEGIN", "func_call_structure"),
-        action=(1, "func"),
+        action=(5, "func"),
         expected_skills=("inner_construct_finished_before_next",),
     ),
     CheckCase(

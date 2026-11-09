@@ -183,11 +183,11 @@ SEQUENCE_CASES: list[tuple[object, ...]] = [
         result = f(1)
         """,
         {
-            1: ["func"],
+            1: [],
             2: ["func_body", "first"],
-            5: ["func"],
-            6: ["func_body", "first", "BEGIN", "END"],
-            9: ["first", "BEGIN", "END"],
+            5: [],
+            6: ["func_body", "first", "BEGIN", "END", "func"],
+            9: ["first", "BEGIN", "END", "func"],
         },
         # вызов выполняется раньше породившего его действия (preorder):
         # BEGIN(f) -> BEGIN(g) -> return x+1 -> END(g) -> return g(x) -> END(f) -> result = f(1)
@@ -431,14 +431,14 @@ SEQUENCE_CASES: list[tuple[object, ...]] = [
         }
         """,
         {
-            1: ["func"],
+            1: [],
             2: ["BEGIN", "END"],
             3: ["first"],
-            5: ["func"],
+            5: [],
             6: ["BEGIN", "END"],
-            7: ["first", "BEGIN", "END"],
+            7: ["first", "BEGIN", "END", "func"],
             10: [],
-            11: ["first", "BEGIN", "END"],
+            11: ["first", "BEGIN", "END", "func"],
             12: ["next"],
         },
         [
@@ -721,18 +721,18 @@ SEQUENCE_CASES: list[tuple[object, ...]] = [
         }
         """,
         {
-            1: ["func", "BEGIN", "END"],
+            1: ["BEGIN", "END"],
             2: ["first"],
-            5: ["func", "BEGIN", "END"],
-            6: ["first", "BEGIN", "END"],
+            5: ["BEGIN", "END"],
+            6: ["first", "BEGIN", "END", "func"],
             9: [],
-            10: ["first", "BEGIN", "END"],
+            10: ["first", "BEGIN", "END", "func"],
         },
         [
             (10, 1),
-            (5, 1),
+            (5, 0),
             (6, 1),
-            (1, 1),
+            (1, 0),
             (2, 0),
             (6, 2),
             (6, 0),
@@ -785,9 +785,9 @@ SEQUENCE_CASES: list[tuple[object, ...]] = [
         x = add(1, 2)
         """,
         {
-            1: ["func"],
+            1: [],
             2: ["func_body", "first"],
-            5: ["first", "BEGIN", "END"],
+            5: ["first", "BEGIN", "END", "func"],
         },
         # preorder: вызов целиком выполняется раньше оператора, который его содержит
         [(5, 1), (2, 1), (5, 2), (5, 0)],
@@ -807,9 +807,9 @@ SEQUENCE_CASES: list[tuple[object, ...]] = [
         z = 3
         """,
         {
-            1: ["func"],
+            1: [],
             2: ["func_body", "first"],
-            5: ["first", "BEGIN", "END", "first_cond"],
+            5: ["first", "BEGIN", "END", "first_cond", "func"],
             6: ["if_branch", "first"],
             7: ["next"],
         },
@@ -832,12 +832,12 @@ SEQUENCE_CASES: list[tuple[object, ...]] = [
         result = f(1)
         """,
         {
-            1: ["func"],
+            1: [],
             2: ["func_body", "first"],
-            5: ["func"],
-            6: ["func_body", "first", "BEGIN", "END"],
+            5: [],
+            6: ["func_body", "first", "BEGIN", "END", "func"],
             7: ["next"],
-            10: ["first", "BEGIN", "END"],
+            10: ["first", "BEGIN", "END", "func"],
         },
         [(10, 1), (6, 2), (2, 1), (6, 3), (6, 1), (10, 2), (10, 0)],
         "python_return_compound_interruption.loqi",
@@ -900,11 +900,11 @@ SEQUENCE_CASES: list[tuple[object, ...]] = [
         }
         """,
         {
-            1: ["func"],
+            1: [],
             2: ["BEGIN", "END"],
             3: ["first"],
             6: [],
-            7: ["first", "BEGIN", "END"],
+            7: ["first", "BEGIN", "END", "func"],
             8: ["next"],
         },
         [(7, 1), (2, 0), (3, 0), (7, 2), (7, 0), (8, 0)],
@@ -979,12 +979,12 @@ SEQUENCE_CASES: list[tuple[object, ...]] = [
         }
         """,
         {
-            1: ["func", "BEGIN", "END"],
+            1: ["BEGIN", "END"],
             2: ["first"],
             5: [],
-            6: ["first", "BEGIN", "END"],
+            6: ["first", "BEGIN", "END", "func"],
         },
-        [(6, 1), (1, 1), (2, 0), (6, 2), (6, 0)],
+        [(6, 1), (1, 0), (2, 0), (6, 2), (6, 0)],
         "java_function_call.loqi",
     ),
     (
@@ -1004,14 +1004,14 @@ SEQUENCE_CASES: list[tuple[object, ...]] = [
         print(factorial(5))
         """,
         {
-            1: ["func", "func"],
+            1: [],
             2: ["func_body", "first"],
             3: ["next", "cond", "init"],
             4: ["body", "first"],
             5: ["next"],
-            8: ["first", "first_cond", "BEGIN", "END"],
+            8: ["first", "first_cond", "BEGIN", "END", "func"],
             9: ["if_branch", "first"],
-            10: ["next", "BEGIN", "END"],
+            10: ["next", "BEGIN", "END", "func"],
         },
         [
             (8, 2),
@@ -1194,9 +1194,9 @@ SEQUENCE_CASES: list[tuple[object, ...]] = [
         """,
         {
             2: ["func_body", "first", "first_cond"],
-            3: ["if_branch", "first", "BEGIN", "END"],
+            3: ["if_branch", "first", "BEGIN", "END", "func"],
             4: ["next"],
-            7: ["first", "BEGIN", "END"],
+            7: ["first", "BEGIN", "END", "func"],
         },
         # Оператор-вызов (`f(n - 1)`, `f(2)`) - не шаг студента: после выхода из
         # вызова (END) сразу следующий оператор.

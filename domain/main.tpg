@@ -65,6 +65,28 @@ lambda beginActionOf(C: ConcreteConstruct) = find ConcreteAction d {
     $d->belongsTo == C and $d->derivedFrom.role == "BEGIN"
 };
 
+// Вызванное определение узнаём по записи входа, созданной графом поиска.
+// Остальные раскрытия сохраняют обычную структурную привязку к AST.
+lambda unfoldsTo(action: ConcreteAction, construct: ConcreteConstruct) =
+    action->derivedFrom.role == "func" and action->belongsTo->derivedFrom.name == "func_call_structure"
+        ? forAny TraceAct entered {
+            $entered->hasAction->belongsTo == construct and
+            $entered->hasAction->derivedFrom.role == "BEGIN" and
+            $entered=>unfoldedFrom(action) and
+            $entered->inFrame->hasAction == action
+        }
+        : action.ast_id == construct.ast_id;
+
+// Определение, в которое действительно вошёл кадр; у корневого кадра — программа.
+lambda frameConstruct(frame: TraceAct) =
+    frame->hasAction->belongsTo->derivedFrom.name == "global_statements_structure"
+        ? frame->hasAction->belongsTo
+        : (find TraceAct entry {
+            $entry->inFrame == frame and
+            $entry->hasAction->derivedFrom.role == "BEGIN" and
+            $entry=>unfoldedFrom(frame->hasAction)
+        })->hasAction->belongsTo;
+
 // Декомпозиция, п. 2; шаги 5.1.1-5.1.2: роль действия на уровне — оно само
 // или действие, внутри раскрытой конструкции которого оно находится.
 // Общий элемент AST связывает действие с раскрытием; сам уровень исключаем.
@@ -74,7 +96,7 @@ lambda containingAction(target: ConcreteAction, C: ConcreteConstruct) = find Con
         $d == target or
         target->belongsTo != C and forAny ConcreteConstruct cc {
             $cc != C and
-            $cc.ast_id == $d.ast_id and
+            unfoldsTo($d, $cc) and
             isAncestorOrSelf(target->belongsTo, $cc) and
             ($cc=>hasAncestor(C) or callActive($d))
         }
@@ -87,7 +109,7 @@ lambda hasContainingAction(target: ConcreteAction, C: ConcreteConstruct) = forAn
         $d == target or
         target->belongsTo != C and forAny ConcreteConstruct cc {
             $cc != C and
-            $cc.ast_id == $d.ast_id and
+            unfoldsTo($d, $cc) and
             isAncestorOrSelf(target->belongsTo, $cc) and
             ($cc=>hasAncestor(C) or callActive($d))
         }
@@ -109,7 +131,7 @@ lambda lastActInside(C: ConcreteConstruct) = findExtreme latest [
             $inner == $t->hasAction or
             $t->hasAction->belongsTo != C and forAny ConcreteConstruct innerCc {
                 $innerCc != C and
-                $innerCc.ast_id == $inner.ast_id and
+                unfoldsTo($inner, $innerCc) and
                 isAncestorOrSelf($t->hasAction->belongsTo, $innerCc) and
                 ($innerCc=>hasAncestor(C) or callActive($inner))
             }
@@ -130,7 +152,7 @@ lambda currentRoleActionOf(target: ConcreteAction, C: ConcreteConstruct) =
 lambda frameClosed(X: TraceAct) = forAny TraceAct fe {
     $fe->inFrame == X and
     $fe->hasAction->derivedFrom.role == "END" and
-    $fe->hasAction.ast_id == X->hasAction.ast_id
+    $fe->hasAction->belongsTo == frameConstruct(X)
 };
 
 // Незавершённый кадр относится к ближайшей охватывающей функции (либо программе).
@@ -138,7 +160,7 @@ lambda frameServes(X: TraceAct, C: ConcreteConstruct) =
     forAny TraceAct fxIn { $fxIn->inFrame == X } and
     not frameClosed(X) and
     forAny ConcreteConstruct fxFunc {
-        $fxFunc.ast_id == X->hasAction.ast_id and
+        $fxFunc == frameConstruct(X) and
         isAncestorOrSelf(C, $fxFunc) and
         not forAny ConcreteConstruct fxInner {
             $fxInner != $fxFunc and
@@ -175,11 +197,7 @@ lambda callActive(D: ConcreteAction) = forAny TraceAct cx {
     $cx->hasAction == D and
     $cx->inFrame == frameOf(D->belongsTo) and
     forAny TraceAct cxIn { $cxIn->inFrame == $cx and $cxIn != $cx } and
-    not forAny TraceAct cxEnd {
-        $cxEnd->inFrame == $cx and
-        $cxEnd->hasAction->derivedFrom.role == "END" and
-        $cxEnd->hasAction.ast_id == $cx->hasAction.ast_id
-    }
+    not frameClosed($cx)
 };
 
 // Декомпозиция, п. 3: последний акт роли в текущем кадре задаёт контекст раскрытия.
@@ -274,7 +292,7 @@ lambda branchAlternatives(fromA: ConcreteAction, toA: ConcreteAction, C: Concret
 // конструкции достраивается автоматически, даже если сама роль непрозрачна.
 lambda autoPassedByUnfold(D: ConcreteAction, C: ConcreteConstruct) = forAny ConcreteConstruct cc {
     $cc != C and
-    $cc.ast_id == D.ast_id and
+    unfoldsTo(D, $cc) and
     not $cc->derivedFrom.preorder and
     not beginActionOf($cc)->derivedFrom.is_opaque
 };
@@ -285,7 +303,7 @@ lambda autoPassedByUnfold(D: ConcreteAction, C: ConcreteConstruct) = forAny Conc
 // у вложенных выражений с вызовами этот элемент может совпадать (например, print(f(x))).
 lambda unfoldingActionOf(C: ConcreteConstruct) = find ConcreteAction x {
     $x->belongsTo != C and
-    $x.ast_id == C.ast_id and
+    unfoldsTo($x, C) and
     $x->derivedFrom.role != "BEGIN" and
     $x->derivedFrom.role != "END" and
     isConstructOpen($x->belongsTo)
@@ -293,7 +311,7 @@ lambda unfoldingActionOf(C: ConcreteConstruct) = find ConcreteAction x {
 
 lambda hasUnfoldingAction(C: ConcreteConstruct) = forAny ConcreteAction x {
     $x->belongsTo != C and
-    $x.ast_id == C.ast_id and
+    unfoldsTo($x, C) and
     $x->derivedFrom.role != "BEGIN" and
     $x->derivedFrom.role != "END" and
     isConstructOpen($x->belongsTo)
@@ -303,7 +321,7 @@ lambda hasUnfoldingAction(C: ConcreteConstruct) = forAny ConcreteAction x {
 // Роль выполняется после завершения раскрытия, поэтому сейчас она не пропущена.
 lambda isDeferredUnfoldAction(D: ConcreteAction, target: ConcreteAction) = forAny ConcreteConstruct cc {
     $cc != D->belongsTo and
-    $cc.ast_id == D.ast_id and
+    unfoldsTo(D, $cc) and
     $cc->derivedFrom.preorder and
     isAncestorOrSelf(target->belongsTo, $cc)
 };
@@ -339,7 +357,7 @@ lambda isClosedBefore(C: ConcreteConstruct, E: TraceAct) = forAny TraceAct e {
 // Декомпозиция, п. 9; шаг 5.2.2.2: конструкция, раскрытая до инициировавшей её роли, ещё выполняется.
 lambda awaitsUnfoldedConstruct(D: ConcreteAction, C: ConcreteConstruct) = forAny ConcreteConstruct cc {
     $cc != C and
-    $cc.ast_id == D.ast_id and
+    unfoldsTo(D, $cc) and
     $cc->derivedFrom.preorder and
     isConstructOpen($cc)
 };
@@ -484,7 +502,7 @@ fragment commitCorrectAction() {
             A->derivedFrom.role != "BEGIN" and
             A->derivedFrom.role != "END" and
             $cc != A->belongsTo and
-            $cc.ast_id == A.ast_id and
+            unfoldsTo(A, $cc) and
             not $cc->derivedFrom.preorder and // раскрытие после действия
             not beginActionOf($cc)->derivedFrom.is_opaque
         } out false else {
@@ -534,7 +552,7 @@ fragment commitCorrectAction() {
         A->derivedFrom.role != "BEGIN" and
         A->derivedFrom.role != "END" and
         $cc != A->belongsTo and
-        $cc.ast_id == A.ast_id and
+        unfoldsTo(A, $cc) and
         // При раскрытии до инициировавшего действия вход уже добавлен; повторно его не создаём.
         not $cc->derivedFrom.preorder and
         not beginActionOf($cc)->derivedFrom.is_opaque
@@ -740,7 +758,7 @@ fragment checkLevel(C: ConcreteConstruct) {
             // Повтор текущего действия; автоматический уход уже исключён уточнением ошибки.
             var DccSame: ConcreteConstruct = find ConcreteConstruct cc {
                 $cc != C and
-                $cc.ast_id == Dp.ast_id
+                unfoldsTo(Dp, $cc)
             } {
                 false -> {
                     conclude: error [
@@ -988,7 +1006,7 @@ fragment checkLevel(C: ConcreteConstruct) {
             };
             var Dcc: ConcreteConstruct = find ConcreteConstruct cc {
                 $cc != C and
-                $cc.ast_id == Dp.ast_id
+                unfoldsTo(Dp, $cc)
             } {
                 false -> {
                     // Предыдущая роль ничего не раскрывает: завершать нечего.

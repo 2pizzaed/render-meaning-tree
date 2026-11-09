@@ -10,7 +10,7 @@ from dataclasses import replace
 from importlib.resources import as_file, files
 from typing import Self, cast
 
-from src.ast_managers import CodeManager, NodePathElement
+from src.ast_managers import CodeManager, NodePathElement, ast_type_name
 from src.generator.automaton import ConstructTransitionAutomaton
 from src.generator.evaluation_order import unordered_member_steps
 from src.generator.fragment import (
@@ -173,7 +173,7 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
         if not construct_decl.should_build_construct:
             # конструкты для этих AST структур либо атомарные actions, либо не нужны рассуждателю
             return
-        if "call" in construct_decl.kind_classes and self.code.program_procedure_definition(ast_id) is None:
+        if "call" in construct_decl.kind_classes and not self._calls_program_procedure(ast_id):
             return
         # Подвыражение с вызовами внутри оператора или условия выполняется через content
         # самого внешнего inline.compound: свой конструкт продублировал бы его действия.
@@ -270,7 +270,53 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
         return self.code.ast.instanceof(ast_id, node_type)
 
     def _calls_program_procedure(self, call_id: int) -> bool:
-        return self.code.program_procedure_definition(call_id) is not None
+        """Отобрать вызовы локальных процедур, не выбирая исполняемое определение."""
+        call = self.code.get_node_by_id(call_id)
+        if call is None or call["type"] not in {"function_call", "method_call"}:
+            return False
+        callee = call.get("method_name") or call.get("function")
+        if isinstance(callee, dict) and callee.get("type") == "qualified_identifier":
+            callee = callee.get("member")
+        name = self.code._scope_node_name(callee)
+        definitions = [
+            cast(Node, declaration)
+            for node in self.code.nodes_cache.values()
+            if isinstance(node.get("body"), dict)
+            and isinstance(declaration := node.get("declaration"), dict)
+            and declaration.get("type") in {"function_declaration", "method_declaration"}
+        ]
+        # Сохранённый в AST прототип внешней процедуры не делает её тело локальным.
+        resolved_id = call.get("resolved_declaration_id")
+        resolved = self.code.get_node_by_id(resolved_id) if isinstance(resolved_id, int) else None
+        if resolved is not None and not any(
+            self.code.procedure_key(declaration) == self.code.procedure_key(resolved)
+            for declaration in definitions
+        ):
+            return False
+        owner = self.code.call_owner_type(call_id)
+        owners = {ast_type_name(owner)} if owner is not None else set()
+        pending = list(owners)
+        for owner_name in pending:
+            for node in self.code.nodes_cache.values():
+                type_node = node.get("type_node")
+                if not isinstance(type_node, dict) or ast_type_name(cast(Node, type_node)) != owner_name:
+                    continue
+                parents = node.get("parents", [])
+                if isinstance(parents, list):
+                    for parent in parents:
+                        if isinstance(parent, dict) and (parent_name := ast_type_name(cast(Node, parent))) not in owners:
+                            owners.add(parent_name)
+                            pending.append(parent_name)
+        for declaration in definitions:
+            if self.code.procedure_name(declaration) != name:
+                continue
+            declared_owner = self.code.procedure_owner_type(declaration)
+            if declared_owner is None:
+                if call["type"] == "function_call":
+                    return True
+            elif ast_type_name(declared_owner) in owners:
+                return True
+        return False
 
     def generate_constructs(self) -> None:
         for ast_id, node in self.code.nodes_cache.items():
@@ -288,9 +334,9 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
             )
             return inline_call_node if inline_call_node is not None else (None, None)
 
-        found = self.code.program_procedure_definition(construct.ast_id)
-        if found is not None:
-            return found, None
+        if "call" in construct.rule.kind_classes and action_decl.role == "func":
+            # Это место вызова. Определение выбирает TPG по сигнатурам.
+            return construct.ast_node, None
         raise ValueError(
             f"{action_decl.role} in {construct.rule.name} can't be identified"
         )

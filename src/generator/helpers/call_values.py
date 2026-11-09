@@ -37,7 +37,11 @@ def call_value_menus(
     Пункты - значения с подсказками у END всех размеченных мест вызова той же функции.
     Номера ответов пунктов идут после номеров кнопок.
     """
-    action_ids = [int(button["action_id"]) for button in buttons if button.get("action_id") is not None]
+    action_ids = [
+        int(button["action_id"])
+        for button in buttons
+        if button.get("action_id") is not None
+    ]
     next_answer_id = max(action_ids, default=-1) + 1
     menus: dict[int, tuple[CallValueOption, ...]] = {}
     for button in buttons:
@@ -52,7 +56,9 @@ def call_value_menus(
         if end is None or not is_annotated_call_end(end):
             continue
         options: list[CallValueOption] = []
-        for call_end in _annotated_call_ends(registry, _called_function(end.parent)):
+        for call_end in _annotated_call_ends(
+            registry, _called_function(registry, end.parent)
+        ):
             begin_name = serializer.object_name(call_end.parent.begin_action())
             for value in call_end.values:
                 domain_info = call_value_domain_info(serializer, end, value)
@@ -91,14 +97,22 @@ def is_annotated_call_end(action: Action) -> bool:
     )
 
 
-def _annotated_call_ends(registry: SituationRegistry, function_id: int | None) -> list[Action]:
+def _annotated_call_ends(
+    registry: SituationRegistry, function_id: tuple[str, str | None] | None
+) -> list[Action]:
     return [
         action
         for action in registry.all_actions()
-        if is_annotated_call_end(action) and _called_function(action.parent) == function_id
+        if is_annotated_call_end(action)
+        and _called_function(registry, action.parent) == function_id
     ]
 
 
-def _called_function(call: Construct) -> int | None:
-    """Узел определения функции: на него указывает действие ``func`` вызова."""
-    return next((action.ast_id for action in call.action_by_role("func")), None)
+def _called_function(
+    registry: SituationRegistry, call: Construct
+) -> tuple[str, str | None] | None:
+    """Группировать варианты по имени и получателю без выбора определения."""
+    signature = registry.call_signatures.get(call.ast_id)
+    if signature is None:
+        return None
+    return signature.name, signature.owner.name if signature.owner is not None else None

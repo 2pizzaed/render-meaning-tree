@@ -1527,11 +1527,11 @@ print(r)
         id="python_match_break_exits_loop",
         language="python",
         code=PYTHON_MATCH_BREAK,
-        advance_to=(4, "next"),
-        action=(7, "next"),
+        advance_to=(5, "next"),
+        action=(8, "next"),
         expected_skills=("interruption_exits_constructs", "actions_in_order"),
         expected_correct=True,
-        value_patches=((1, "cond", [True, True, False]), (2, "first_case", [True])),
+        value_patches=((1, "cond", [True, True, False]), (3, "first_case", [True])),
     ),
     # --- Порядок и агрегация критериев: первопричина вместо побочного диагноза ---
     CheckCase(

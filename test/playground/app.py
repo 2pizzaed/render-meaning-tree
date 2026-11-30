@@ -343,7 +343,7 @@ def reason_trace():
             {"ok": False, "error": format_error(e), "loqi": _latest_loqi_text(reasoning_tmp)}
         ), 500
 
-    serialized = serialize_reasoning_result(reasoning.result)
+    serialized = serialize_reasoning_result(reasoning.result, registry.code.language)
     confirmed_count = (
         len(selected_actions) if serialized["status"] == "correct" and not serialized["hasException"]
         else reasoning.step_index or 0
@@ -457,7 +457,7 @@ def hint_trace():
             ),
             "loqi": checked.loqi_text if check_hint and checked is not None else hint.output.loqi_text,
             **({
-                "reasoning": serialize_reasoning_result(checked.result),
+                "reasoning": serialize_reasoning_result(checked.result, registry.code.language),
                 "failedStepIndex": (
                     checked.step_index if checked.result.result is not True else None
                 ),
@@ -713,13 +713,17 @@ def build_trace_hints(
     return hints
 
 
-def _explanation_properties(result: ReasoningResult) -> LoqiPropertyResolver | None:
-    """``${X.prop}`` в объяснениях: значения свойств — из экспортированной ситуации,
-    localizedName значений перечислений — из domain.loqi модели."""
+def _explanation_properties(
+    result: ReasoningResult, language: str | None
+) -> LoqiPropertyResolver | None:
+    """``${X.prop}`` в объяснениях: значения свойств — из экспортированной ситуации
+    и объектов языкового тега (встроенные типы), localizedName значений перечислений —
+    из domain.loqi модели."""
     exported = result.artifacts.get("specificDomain")
     if not isinstance(exported, str):
         return None
-    return LoqiPropertyResolver(exported, _model_domain_loqi())
+    tag_objects = _model_tag_loqi(language) if language is not None else ""
+    return LoqiPropertyResolver(f"{exported}\n{tag_objects}", _model_domain_loqi())
 
 
 @cache
@@ -727,7 +731,15 @@ def _model_domain_loqi() -> str:
     return (PLAYGROUND_REASON_MODEL_DIR / "domain.loqi").read_text(encoding="utf-8")
 
 
-def serialize_reasoning_result(result: ReasoningResult) -> dict[str, object]:
+@cache
+def _model_tag_loqi(language: str) -> str:
+    path = PLAYGROUND_REASON_MODEL_DIR / f"tag_{language.replace('c++', 'cpp')}.loqi"
+    return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
+def serialize_reasoning_result(
+    result: ReasoningResult, language: str | None = None
+) -> dict[str, object]:
     final_node = result.final_node
     trace = result.trace if isinstance(result.trace, dict) else None
 
@@ -750,7 +762,7 @@ def serialize_reasoning_result(result: ReasoningResult) -> dict[str, object]:
     )
     if trace is not None:
         explanation_tree = collect_explanations_from_trace(explanation_type, trace)
-        properties = _explanation_properties(result)
+        properties = _explanation_properties(result, language)
         localized_explanations = {
             loc_code: {
                 "explanations": flatten_explanation_texts(

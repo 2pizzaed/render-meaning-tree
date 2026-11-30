@@ -300,9 +300,11 @@ def test_main_explains_selected_overload(
         json_trace=True,
     )
     assert output.result.result is False and not output.result.exceptions
-    feedback = serialize_reasoning_result(output.result)
+    feedback = serialize_reasoning_result(output.result, "java")
     skills = feedback["skills"]
     assert isinstance(skills, list)
+    # Встроенные типы объявлены в языковом теге, а не в ситуации: имя берётся оттуда.
+    assert f"тип {parameter_type}" in str(feedback["localizedExplanations"])
     explanation = collect_explanations_from_result(ExplanationType.ERROR, output.result)
     assert explanation is not None
     expected_skills = (

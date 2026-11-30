@@ -752,6 +752,26 @@ def test_clear_cache_endpoint_drops_cached_situations() -> None:
     assert load_situation("y = 1\n", "python", "", None) is not situation
 
 
+def test_playground_removes_only_its_temp_dirs_on_start_and_exit(tmp_path, monkeypatch) -> None:
+    temp_root = tmp_path / ".tmp"
+    (temp_root / "playground-reason-old").mkdir(parents=True)
+    (temp_root / "find-correct-trace-old").mkdir()
+    monkeypatch.setattr(playground_app, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setitem(playground_app.app.config, "SNIPPETS_DIR", tmp_path)
+
+    def serve_until_interrupted(**kwargs: object) -> None:
+        assert not (temp_root / "playground-reason-old").exists()
+        (temp_root / "playground-hint-new").mkdir()
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(playground_app.app, "run", serve_until_interrupted)
+
+    with pytest.raises(KeyboardInterrupt):
+        playground_app.main([])
+
+    assert [path.name for path in temp_root.iterdir()] == ["find-correct-trace-old"]
+
+
 def test_trace_template_renders_loqi_viewer_only_outside_static_page() -> None:
     template = playground_app.app.jinja_env.get_template("playground_trace.html")
     with playground_app.app.app_context():

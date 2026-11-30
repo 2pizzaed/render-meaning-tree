@@ -1,4 +1,5 @@
 import argparse
+import shutil
 import traceback
 from collections import OrderedDict
 from collections.abc import Sequence
@@ -590,6 +591,7 @@ def tracing():
 
     try:
         solver_stops: set[int] = set()
+        tracing_tmp = _playground_temp_dir("playground-tracing-")
         registry = load_situation(
             code,
             language,
@@ -600,7 +602,7 @@ def tracing():
         solve_correct_trace(
             registry,
             time_limit_seconds=PLAYGROUND_REASON_TIME_LIMIT_SECONDS,
-            temp_root=_playground_temp_root(),
+            temp_root=tracing_tmp,
             solver_stops=solver_stops,
         )
         dot_text = trace_acts_to_dot(
@@ -608,8 +610,7 @@ def tracing():
             name="playground_correct_trace",
             solver_stops=solver_stops,
         )
-        svg_tmp = _playground_temp_dir("playground-tracing-")
-        svg_path = render_dot_svg(dot_text, svg_tmp / "correct-trace.svg")
+        svg_path = render_dot_svg(dot_text, tracing_tmp / "correct-trace.svg")
         svg_bytes = svg_path.read_bytes()
     except Exception as e:
         app.logger.exception("Request failed")
@@ -625,7 +626,13 @@ def tracing():
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     app.config["SNIPPETS_DIR"] = args.snippets_dir
-    app.run(host=args.host, port=args.port, debug=args.debug)
+    # Папки запросов не нужны после остановки: кэши playground живут только в памяти.
+    # Очистка при старте убирает остатки принудительно завершённых запусков.
+    _remove_playground_temp_dirs()
+    try:
+        app.run(host=args.host, port=args.port, debug=args.debug)
+    finally:
+        _remove_playground_temp_dirs()
     return 0
 
 
@@ -913,6 +920,12 @@ def _playground_temp_root() -> Path:
 
 def _playground_temp_dir(prefix: str) -> Path:
     return make_project_temp_dir(prefix, _playground_temp_root())
+
+
+def _remove_playground_temp_dirs() -> None:
+    """Удалить папки запросов playground, не трогая остальное содержимое .tmp."""
+    for path in _playground_temp_root().glob("playground-*"):
+        shutil.rmtree(path, ignore_errors=True)
 
 
 def _latest_loqi_text(directory: Path | None) -> str | None:

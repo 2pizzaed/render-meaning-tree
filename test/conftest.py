@@ -13,7 +13,7 @@ pytest_plugins = ("test.helpers.fixtures",)
 
 load_project_env()
 
-MAX_PYTEST_RUN_DIRS = 10
+MAX_PYTEST_RUN_DIRS = 5
 
 
 SLOW_BACKEND_TOOLCHAINS_KEY = pytest.StashKey[list[str]]()

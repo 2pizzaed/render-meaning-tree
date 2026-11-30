@@ -49,8 +49,6 @@ from src.helpers.tpg.explanations import (
 from src.model.situation import Action, SemanticValue, TraceAct
 from src.tpg_domain import ReasoningResult
 
-pytestmark = [pytest.mark.serial, pytest.mark.xdist_group("check_tree")]
-
 FIND_CORRECT_TREE = "findCorrect"
 # main.tpg загружается как дерево по умолчанию (normalizeTreeName: "main" -> "");
 # отсутствие параметра tree у reasoner-а означает именно его.

@@ -40,6 +40,7 @@ Use pytest for routine validation. Run the playground e2e check only when the us
 When checking existing TPG behavior on a snippet outside the test cases, analyze the scenario and add a self-contained case to the relevant tests using inline code or an existing fixture. Do not create a snippet file just to run tests or make tests depend on a path to the example file.
 
 - `uv run pytest` - run the test suite without playground e2e; prefer specific relevant test files for focused changes.
+- `uv run pytest -n 4` (same as `make test`) - run the same tests in parallel; use it for full-suite runs.
 - `uv run pytest -m e2e` - run the excluded playground e2e checks.
 - `uv run ruff check .` - lint Python code and import ordering.
 - `uv run pyright` - type-check Python code.

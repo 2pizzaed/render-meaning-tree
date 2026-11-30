@@ -52,20 +52,18 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 
 
 def pytest_configure(config):
-    project_root = Path(__file__).resolve().parents[1]
-    temp_root = project_root / ".tmp.pytest"
-    temp_root.mkdir(parents=True, exist_ok=True)
-    worker_id = os.getenv("PYTEST_XDIST_WORKER")
-    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    run_suffix = f"{timestamp}-{worker_id}" if worker_id else timestamp
-    run_temp = temp_root / f"run-{run_suffix}"
-    run_temp.mkdir(parents=True, exist_ok=True)
-    if worker_id is None:
+    if os.getenv("PYTEST_XDIST_WORKER"):
+        # xdist уже передал процессу подпапку внутри папки запуска.
+        run_temp = Path(config.option.basetemp)
+        run_temp.mkdir(parents=True, exist_ok=True)
+    else:
+        temp_root = Path(__file__).resolve().parents[1] / ".tmp.pytest"
+        run_temp = temp_root / f"run-{datetime.now():%Y%m%d-%H%M%S}"
+        run_temp.mkdir(parents=True, exist_ok=True)
         _prune_old_run_dirs(temp_root, keep=MAX_PYTEST_RUN_DIRS, cur=run_temp)
-    tempfile.tempdir = str(run_temp)
-    config.option.basetemp = str(run_temp)
-    if worker_id is None:
+        config.option.basetemp = str(run_temp)
         _check_toolchain_backend(config)
+    tempfile.tempdir = str(run_temp)
 
 
 def _prune_old_run_dirs(temp_root: Path, *, keep: int, cur: Path) -> None:

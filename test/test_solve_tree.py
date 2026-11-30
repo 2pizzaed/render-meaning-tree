@@ -22,8 +22,6 @@ from test.helpers import (
     should_open_test_artifacts,
 )
 
-pytestmark = [pytest.mark.serial, pytest.mark.xdist_group("solve_tree")]
-
 TREE_NAME = "findCorrect"
 ActionValuePatches = dict[tuple[int, int], list[bool]]
 SequenceCase = tuple[

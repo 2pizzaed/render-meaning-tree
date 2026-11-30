@@ -166,6 +166,22 @@ x = add(1, 2)
 y = x
 """
 
+# Метод C.f даёт выбор при входе в вызов f(1): одноимённое определение вне классов и в классе.
+CALL_INSIDE_CALL = """
+class C:
+    def f(self, x):
+        return x
+
+def g(x):
+    return x
+
+def f(x):
+    y = x + 1
+    return g(y)
+
+f(1)
+"""
+
 TWO_SEQUENTIAL_CALLS = """
 def f(x):
     return x + 1
@@ -798,6 +814,38 @@ CHECK_CASES: list[Any] = [
         advance_to=(5, "BEGIN", "func_call_structure"),
         action=(5, "func"),
         expected_skills=("inner_construct_finished_before_next",),
+    ),
+    CheckCase(
+        # При входе в f(1) выбор функции f, а не метода C.f, засчитывает поиск определения.
+        id="call_entry_confirms_definition_choice",
+        language="python",
+        code=CALL_INSIDE_CALL,
+        advance_to=(13, "BEGIN", "func_call_structure"),
+        action=(9, "first"),
+        expected_skills=("method_found_in_receiver_hierarchy",),
+        expected_correct=True,
+    ),
+    CheckCase(
+        # Определение выбирается только при входе в вызов: после шага внутри f
+        # действие ещё не вызванной g объясняется отсутствием вызова.
+        id="uncalled_function_after_step_in_call",
+        language="python",
+        code=CALL_INSIDE_CALL,
+        advance_to=(9, "first"),
+        action=(5, "first"),
+        expected_skills=("function_body_runs_on_call",),
+        unexpected_skills=("method_found_in_receiver_hierarchy",),
+    ),
+    CheckCase(
+        # Обычный шаг внутри вызова не засчитывает повторно выбор определения.
+        id="step_in_call_does_not_confirm_definition_choice",
+        language="python",
+        code=CALL_INSIDE_CALL,
+        advance_to=(9, "first"),
+        action=(10, "BEGIN", "func_call_structure"),
+        expected_skills=("construct_entered_before_inner",),
+        unexpected_skills=("method_found_in_receiver_hierarchy",),
+        expected_correct=True,
     ),
     CheckCase(
         # Корректное завершение вызова (выход из функции через END вызова).

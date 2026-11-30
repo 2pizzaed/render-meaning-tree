@@ -15,10 +15,6 @@ lambda signatureCandidate(actual: CallSignature, formal: CallSignature) =
             actual->hasOwner == formal->hasOwner or
             actual->hasOwner=>inheritedFrom(formal->hasOwner)
         )
-    ) and (
-        not actual=>hasReturnType() or not formal=>hasReturnType() or
-        actual->hasReturnType == formal->hasReturnType or
-        formal->hasReturnType=>implicitlyCastsTo(actual->hasReturnType)
     );
 
 // Цепочки сравниваются параллельно: соответствие аргументов не зависит от AST id.
@@ -50,56 +46,28 @@ fragment argumentsMatch(actual: CallSignature, formal: CallSignature) {
 }
 
 // Точное соответствие проверяется отдельно от допустимости преобразования.
-fragment exactArgumentsMatch(actual: CallSignature, formal: CallSignature) {
-    ask (not actual=>hasArguments()) out false else { conclude: true; };
-    var actualExact: CallArgument = actual->hasArguments;
-    var formalExact: CallArgument = formal->hasArguments;
-    while (argumentExact(actualExact, formalExact) and actualExact=>directlyBeforeOf() and formalExact=>directlyBeforeOf()) {
+fragment exactArgumentsMatch(first: CallSignature, second: CallSignature) {
+    ask (not first=>hasArguments()) out false else { conclude: true; };
+    var firstExact: CallArgument = first->hasArguments;
+    var secondExact: CallArgument = second->hasArguments;
+    while (argumentExact(firstExact, secondExact) and firstExact=>directlyBeforeOf() and secondExact=>directlyBeforeOf()) {
         body -> {
             eval({
-                actualExact = actualExact->directlyBeforeOf;
-                formalExact = formalExact->directlyBeforeOf;
+                firstExact = firstExact->directlyBeforeOf;
+                secondExact = secondExact->directlyBeforeOf;
             });
             conclude: null;
         }
         true, false, null -> out;
     };
-    ask (argumentExact(actualExact, formalExact) and not actualExact=>directlyBeforeOf()) out true else { conclude: false; };
-    conclude: true;
-}
-
-// Переопределение сравнивает весь список формальных параметров,
-// включая параметры, которые в этом вызове берутся по умолчанию.
-fragment sameParameterTypes(inherited: CallSignature, overriding: CallSignature) {
-    ask (inherited.totalArgCount == overriding.totalArgCount) out true else { conclude: false; };
-    ask (inherited=>hasArguments()) out true else { conclude: true; };
-    var inheritedParameter: CallArgument = inherited->hasArguments;
-    var overridingParameter: CallArgument = overriding->hasArguments;
-    while (
-        (not inheritedParameter=>hasType() and not overridingParameter=>hasType() or
-         inheritedParameter=>hasType() and overridingParameter=>hasType() and
-         inheritedParameter->hasType == overridingParameter->hasType) and
-        inheritedParameter=>directlyBeforeOf() and overridingParameter=>directlyBeforeOf()
-    ) {
-        body -> {
-            eval({
-                inheritedParameter = inheritedParameter->directlyBeforeOf;
-                overridingParameter = overridingParameter->directlyBeforeOf;
-            });
-            conclude: null;
-        }
-        null -> out;
-    };
-    ask (
-        not inheritedParameter=>hasType() and not overridingParameter=>hasType() or
-        inheritedParameter=>hasType() and overridingParameter=>hasType() and
-        inheritedParameter->hasType == overridingParameter->hasType
-    ) out true else { conclude: false; };
+    ask (argumentExact(firstExact, secondExact) and not firstExact=>directlyBeforeOf()) out true else { conclude: false; };
     conclude: true;
 }
 
 // Унаследованный метод уступает применимому определению с теми же параметрами
 // в более близком классе. Это не задаёт приоритет между разными перегрузками.
+// Сравнивается весь список параметров, включая параметры со значениями по умолчанию:
+// при равном числе параметров точное соответствие проходит обе цепочки до конца.
 fragment findMoreSpecificOwner(actual: CallSignature, formal: CallSignature, preferred: CallSignature) {
     ask (formal=>hasOwner()) out true else { conclude: null; };
     cycle or (
@@ -108,7 +76,7 @@ fragment findMoreSpecificOwner(actual: CallSignature, formal: CallSignature, pre
         $specialized.totalArgCount == formal.totalArgCount
     ) with CallSignature specialized {
         body -> {
-            `fragment`:sameParameterTypes(formal, specialized) {
+            `fragment`:exactArgumentsMatch(formal, specialized) {
                 true -> { conclude: true with (preferred = specialized); }
                 false -> { conclude: null; }
             };

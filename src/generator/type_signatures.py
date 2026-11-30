@@ -258,12 +258,13 @@ class _TypeSignatureBuilder:
                 for s in self.registry.call_signatures.values()
             ):
                 owner = None
+            # Без типа результата: его знает только уже выбранное объявление,
+            # а выбор перегрузки от типа результата не зависит.
             self.registry.call_signatures[node["id"]] = CallSignature(
                 ast_id=node["id"],
                 name=name,
                 arguments=arguments,
                 owner=owner,
-                return_type=self._expression_type(node),
                 call=construct,
             )
         for type_ in self.registry.types.values():

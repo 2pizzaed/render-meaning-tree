@@ -36,11 +36,12 @@ SKILLS: dict[str, int] = {
     "function_body_runs_on_call": bit(11),
     "function_not_resumed_after_exit": bit(12),
     "call_return_matches_activation": bit(13),
-    "call_signature_matches": bit(14),
-    "call_argument_types_compatible": bit(15),
-    "call_return_type_compatible": bit(16),
-    "call_exact_match_preferred": bit(17),
-    "call_owner_preferred": bit(18),
+    # Выбор определения при входе в вызов, в порядке рассуждения: где искать метод,
+    # какое переопределение выполняется, какая перегрузка подходит, приоритет точной.
+    "method_found_in_receiver_hierarchy": bit(14),
+    "overriding_method_executed": bit(15),
+    "overload_matches_arguments": bit(16),
+    "overload_exact_match_preferred": bit(17),
 }
 # Проверка значения вызова, выбранного в dropdown кнопки step-out.
 CALL_VALUE_SKILL = "call_return_matches_activation"
@@ -60,11 +61,10 @@ ERRORNEOUS_SKILLS: set[str] = {
     "function_body_runs_on_call",
     "function_not_resumed_after_exit",
     "call_return_matches_activation",
-    "call_signature_matches",
-    "call_argument_types_compatible",
-    "call_return_type_compatible",
-    "call_exact_match_preferred",
-    "call_owner_preferred",
+    "method_found_in_receiver_hierarchy",
+    "overriding_method_executed",
+    "overload_matches_arguments",
+    "overload_exact_match_preferred",
 }
 
 
@@ -339,7 +339,7 @@ def has_call_return_matches_activation(
 
 def _call_bindings(
     ast: ASTNodeManager, trace: Sequence[TraceAct]
-) -> Iterator[tuple[CallSignature, CallSignature]]:
+) -> Iterator[tuple[SituationRegistry, CallSignature, CallSignature]]:
     """Read actual/formal signature pairs from accepted procedure-entry acts."""
     for act in trace:
         procedure = act.action.parent
@@ -359,55 +359,89 @@ def _call_bindings(
             None,
         )
         if actual is not None and actual.call is source.parent and formal is not None:
-            yield actual, formal
+            yield registry, actual, formal
 
 
-def has_call_signature_matches(ast: ASTNodeManager, trace: Sequence[TraceAct]) -> bool:
-    """A call was bound to a declaration by name, receiver and argument count."""
-    return any(True for _ in _call_bindings(ast, trace))
+def _owner_reachable(actual: CallSignature, formal: CallSignature) -> bool:
+    """Mirror of TPG ``ownerReachable``: receiver class or ancestor, or both without class."""
+    if actual.owner is None or formal.owner is None:
+        return actual.owner is None and formal.owner is None
+    return formal.owner in actual.owner.with_ancestors()
 
 
-def has_call_argument_types_compatible(
-    ast: ASTNodeManager, trace: Sequence[TraceAct]
-) -> bool:
-    """At least one supplied argument and its parameter have known types."""
-    return any(
-        supplied.type is not None and parameter.type is not None
-        for actual, formal in _call_bindings(ast, trace)
-        for supplied, parameter in zip(actual.arguments, formal.arguments)
+def _same_parameter_types(first: CallSignature, second: CallSignature) -> bool:
+    return len(first.arguments) == len(second.arguments) and all(
+        left.type is right.type for left, right in zip(first.arguments, second.arguments)
     )
 
 
-def has_call_return_type_compatible(
-    ast: ASTNodeManager, trace: Sequence[TraceAct]
-) -> bool:
-    """Both sides of an accepted binding specify the call result type."""
-    return any(
-        actual.return_type is not None and formal.return_type is not None
-        for actual, formal in _call_bindings(ast, trace)
+def _other_definitions(
+    registry: SituationRegistry, formal: CallSignature
+) -> Iterator[CallSignature]:
+    """Definitions with the same name as the bound one, except the bound one itself."""
+    return (
+        other
+        for other in registry.call_signatures.values()
+        if other is not formal and other.procedure_body is not None and other.name == formal.name
     )
 
 
-def has_call_exact_match_preferred(
+def has_method_found_in_receiver_hierarchy(
     ast: ASTNodeManager, trace: Sequence[TraceAct]
 ) -> bool:
-    """An exact typed argument match precedes consideration of conversions."""
+    """A definition with the call's name exists outside the receiver's class chain."""
+    return any(
+        not _owner_reachable(actual, other)
+        for registry, actual, formal in _call_bindings(ast, trace)
+        for other in _other_definitions(registry, formal)
+    )
+
+
+def has_overriding_method_executed(
+    ast: ASTNodeManager, trace: Sequence[TraceAct]
+) -> bool:
+    """The bound method overrides an ancestor definition with the same parameters."""
+    return any(
+        formal.owner is not None
+        and other.owner is not None
+        and other.owner in formal.owner.with_ancestors()
+        and _same_parameter_types(formal, other)
+        for registry, _, formal in _call_bindings(ast, trace)
+        for other in _other_definitions(registry, formal)
+    )
+
+
+def has_overload_matches_arguments(
+    ast: ASTNodeManager, trace: Sequence[TraceAct]
+) -> bool:
+    """Another reachable definition with the call's name has different parameters."""
+    return any(
+        _owner_reachable(actual, other) and not _same_parameter_types(formal, other)
+        for registry, actual, formal in _call_bindings(ast, trace)
+        for other in _other_definitions(registry, formal)
+    )
+
+
+def has_overload_exact_match_preferred(
+    ast: ASTNodeManager, trace: Sequence[TraceAct]
+) -> bool:
+    """An exact typed match is bound while another overload accepts as many arguments.
+
+    Conversions between built-in types are declared in the language tag, so the
+    competing overload is approximated by arity; TPG confirms the skill only when
+    that overload needs an implicit conversion.
+    """
     return any(
         bool(actual.arguments)
-        and all(argument.type is not None for argument in actual.arguments)
         and all(
-            supplied.type is parameter.type
+            supplied.type is not None and supplied.type is parameter.type
             for supplied, parameter in zip(actual.arguments, formal.arguments)
         )
-        for actual, formal in _call_bindings(ast, trace)
-    )
-
-
-def has_call_owner_preferred(ast: ASTNodeManager, trace: Sequence[TraceAct]) -> bool:
-    """A method binding considers definitions in the receiver's type hierarchy."""
-    return any(
-        actual.owner is not None and formal.owner is not None
-        for actual, formal in _call_bindings(ast, trace)
+        and _owner_reachable(actual, other)
+        and not _same_parameter_types(formal, other)
+        and other.required_arg_count <= actual.total_arg_count <= other.total_arg_count
+        for registry, actual, formal in _call_bindings(ast, trace)
+        for other in _other_definitions(registry, formal)
     )
 
 
@@ -434,11 +468,10 @@ SKILL_PREDICATES: dict[str, TracePredicate] = {
     "function_body_runs_on_call": has_function_body_runs_on_call,
     "function_not_resumed_after_exit": has_function_not_resumed_after_exit,
     "call_return_matches_activation": has_call_return_matches_activation,
-    "call_signature_matches": has_call_signature_matches,
-    "call_argument_types_compatible": has_call_argument_types_compatible,
-    "call_return_type_compatible": has_call_return_type_compatible,
-    "call_exact_match_preferred": has_call_exact_match_preferred,
-    "call_owner_preferred": has_call_owner_preferred,
+    "method_found_in_receiver_hierarchy": has_method_found_in_receiver_hierarchy,
+    "overriding_method_executed": has_overriding_method_executed,
+    "overload_matches_arguments": has_overload_matches_arguments,
+    "overload_exact_match_preferred": has_overload_exact_match_preferred,
 }
 
 

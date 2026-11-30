@@ -80,6 +80,13 @@ class Type:
     is_const: bool = False
     target_type: Type | None = None
 
+    def with_ancestors(self) -> list[Type]:
+        """Этот тип и все его предки, начиная с ближайших."""
+        chain: list[Type] = [self]
+        for current in chain:
+            chain.extend(parent for parent in current.parents if parent not in chain)
+        return chain
+
 
 @dataclass(eq=False, slots=True)
 class CallArgument:

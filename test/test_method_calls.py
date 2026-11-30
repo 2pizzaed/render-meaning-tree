@@ -263,11 +263,7 @@ def test_find_correct_binds_signatures_and_enters_definition(
 @pytest.mark.parametrize(
     ("parameter_type", "return_type", "diagnostics"),
     [
-        (
-            "boolean",
-            "boolean",
-            {"call_argument_type_matches", "call_return_type_matches"},
-        ),
+        ("boolean", "boolean", {"call_argument_type_matches"}),
         ("long", "int", {"call_exact_argument_preferred"}),
     ],
 )
@@ -310,12 +306,12 @@ def test_main_explains_selected_overload(
     explanation = collect_explanations_from_result(ExplanationType.ERROR, output.result)
     assert explanation is not None
     expected_skills = (
-        {"call_argument_types_compatible", "call_return_type_compatible"}
+        {"overload_matches_arguments"}
         if parameter_type == "boolean"
-        else {"call_exact_match_preferred"}
+        else {"overload_exact_match_preferred"}
     )
     assert explanation.skill_names() == expected_skills
-    assert "call_owner_preferred" not in skills
+    assert "overriding_method_executed" not in skills
     assert all(diagnostic in str(output.result.trace) for diagnostic in diagnostics)
 
 
@@ -358,7 +354,6 @@ def test_unknown_types_do_not_choose_an_arbitrary_overload(tmp_path: Path) -> No
     )
     actual = next(s for s in registry.call_signatures.values() if s.call is not None)
     actual.arguments[0].type = None
-    actual.return_type = None
     find_graph_next_correct_action(tmp_path, registry, model_dir="domain")
     output = solve_pipeline_reasoning(
         tmp_path,
@@ -438,14 +433,23 @@ def test_find_correct_prefers_more_specific_owner_for_same_parameters(
 
 
 @pytest.mark.parametrize(
-    ("definitions", "selected_owner", "selected_name", "parameter_types", "diagnostic"),
+    (
+        "definitions",
+        "selected_owner",
+        "selected_name",
+        "parameter_types",
+        "diagnostic",
+        "skill",
+    ),
     [
+        # Другое имя — не выбор определения: тело g выполняется только при своём вызове.
         (
             "class A { static int f(int x) {return x;} static int g(int x) {return x;} }",
             "A",
             "g",
             ("int",),
-            "call_name_matches",
+            None,
+            "function_body_runs_on_call",
         ),
         (
             (
@@ -456,6 +460,7 @@ def test_find_correct_prefers_more_specific_owner_for_same_parameters(
             "f",
             ("int",),
             "call_owner_matches",
+            "method_found_in_receiver_hierarchy",
         ),
         (
             "class A { static int f(int x) {return x;} static int f(int x, int y) {return y;} }",
@@ -463,6 +468,7 @@ def test_find_correct_prefers_more_specific_owner_for_same_parameters(
             "f",
             ("int", "int"),
             "call_argument_count_matches",
+            "overload_matches_arguments",
         ),
         (
             "class A { static int f(int x) {return x;} static int f(boolean x) {return 0;} }",
@@ -470,6 +476,7 @@ def test_find_correct_prefers_more_specific_owner_for_same_parameters(
             "f",
             ("boolean",),
             "call_argument_type_matches",
+            "overload_matches_arguments",
         ),
     ],
 )
@@ -479,7 +486,8 @@ def test_main_diagnoses_wrong_procedure_signature(
     selected_owner: str,
     selected_name: str,
     parameter_types: tuple[str, ...],
-    diagnostic: str,
+    diagnostic: str | None,
+    skill: str,
 ) -> None:
     registry = code_snippet_to_registry(
         definitions
@@ -513,14 +521,10 @@ def test_main_diagnoses_wrong_procedure_signature(
         json_trace=True,
     )
     assert output.result.result is False and not output.result.exceptions
-    assert diagnostic in str(output.result.trace)
+    assert diagnostic is None or diagnostic in str(output.result.trace)
     explanation = collect_explanations_from_result(ExplanationType.ERROR, output.result)
     assert explanation is not None
-    assert explanation.skill_names() == {
-        "call_argument_types_compatible"
-        if diagnostic == "call_argument_type_matches"
-        else "call_signature_matches"
-    }
+    assert explanation.skill_names() == {skill}
 
 
 @pytest.mark.parametrize("parameter_type", ["int", "long"])
@@ -560,7 +564,7 @@ def test_main_explains_wrong_inherited_definition(
     assert "call_exact_argument_preferred" not in str(output.result.trace)
     explanation = collect_explanations_from_result(ExplanationType.ERROR, output.result)
     assert explanation is not None
-    assert explanation.skill_names() == {"call_owner_preferred"}
+    assert explanation.skill_names() == {"overriding_method_executed"}
 
 
 @pytest.mark.parametrize(
@@ -572,12 +576,16 @@ def test_main_explains_wrong_inherited_definition(
                 "public static void main(String[] args) {f(1);} }"
             ),
             True,
-            {
-                "call_signature_matches",
-                "call_argument_types_compatible",
-                "call_return_type_compatible",
-                "call_exact_match_preferred",
-            },
+            set(),
+        ),
+        (
+            (
+                "class Main { static int f(int x) {return x;} "
+                "static int f(long x) {return 0;} "
+                "public static void main(String[] args) {f(1);} }"
+            ),
+            True,
+            {"overload_matches_arguments", "overload_exact_match_preferred"},
         ),
         (
             (
@@ -585,7 +593,7 @@ def test_main_explains_wrong_inherited_definition(
                 "public static void main(String[] args) {f(1, 2);} }"
             ),
             False,
-            {"call_signature_matches", "call_argument_types_compatible"},
+            set(),
         ),
         (
             (
@@ -593,7 +601,7 @@ def test_main_explains_wrong_inherited_definition(
                 "public static void main(String[] args) {f();} }"
             ),
             True,
-            {"call_signature_matches", "call_return_type_compatible"},
+            set(),
         ),
         (
             (
@@ -601,11 +609,7 @@ def test_main_explains_wrong_inherited_definition(
                 "public static void main(String[] args) {f(1);} }"
             ),
             True,
-            {
-                "call_signature_matches",
-                "call_argument_types_compatible",
-                "call_return_type_compatible",
-            },
+            set(),
         ),
         (
             (
@@ -613,7 +617,16 @@ def test_main_explains_wrong_inherited_definition(
                 "public static void main(String[] args) {f(1);} }"
             ),
             False,
-            {"call_signature_matches"},
+            set(),
+        ),
+        (
+            (
+                "class A { static int f(int x) {return x;} } "
+                "class Other { static int f(int x) {return x;} } "
+                "class Main { public static void main(String[] args) {A.f(1);} }"
+            ),
+            True,
+            {"method_found_in_receiver_hierarchy"},
         ),
         (
             (
@@ -622,12 +635,7 @@ def test_main_explains_wrong_inherited_definition(
                 "class Main { public static void main(String[] args) {B b = new B(); b.f(1);} }"
             ),
             True,
-            {
-                "call_signature_matches",
-                "call_argument_types_compatible",
-                "call_exact_match_preferred",
-                "call_owner_preferred",
-            },
+            {"overriding_method_executed"},
         ),
         (
             (
@@ -635,12 +643,7 @@ def test_main_explains_wrong_inherited_definition(
                 "class Main { public static void main(String[] args) {B b = new B(); b.f(1);} }"
             ),
             True,
-            {
-                "call_signature_matches",
-                "call_argument_types_compatible",
-                "call_return_type_compatible",
-                "call_exact_match_preferred",
-            },
+            set(),
         ),
         (
             (
@@ -649,26 +652,23 @@ def test_main_explains_wrong_inherited_definition(
                 "class Main { public static void main(String[] args) {B b = new B(); b.f(1);} }"
             ),
             True,
-            {
-                "call_signature_matches",
-                "call_argument_types_compatible",
-                "call_return_type_compatible",
-                "call_exact_match_preferred",
-            },
+            {"overload_matches_arguments"},
         ),
     ],
     ids=[
-        "exact",
+        "single_definition",
+        "exact_over_conversion",
         "partly_unknown",
         "no_arguments",
         "conversion",
         "unknown",
+        "other_class",
         "override",
         "inherited",
-        "different_parameters",
+        "inherited_overload",
     ],
 )
-def test_main_credits_only_checked_call_skills(
+def test_main_confirms_call_skills_only_for_real_choice(
     tmp_path: Path, code: str, known_types: bool, expected_skills: set[str]
 ) -> None:
     registry = code_snippet_to_registry(code, language="java", mode="full")
@@ -686,7 +686,6 @@ def test_main_credits_only_checked_call_skills(
     assert body is not None
     if not known_types:
         actual.arguments[0].type = None
-        actual.return_type = None
     for _ in range(5):
         hint = find_graph_next_correct_action(tmp_path, registry, model_dir="domain")
         assert hint.action is not None
@@ -704,11 +703,10 @@ def test_main_credits_only_checked_call_skills(
     assert output.result.result is True and not output.result.exceptions
     feedback = serialize_reasoning_result(output.result)
     all_call_skills = {
-        "call_signature_matches",
-        "call_argument_types_compatible",
-        "call_return_type_compatible",
-        "call_exact_match_preferred",
-        "call_owner_preferred",
+        "method_found_in_receiver_hierarchy",
+        "overriding_method_executed",
+        "overload_matches_arguments",
+        "overload_exact_match_preferred",
     }
     skills = feedback["skills"]
     assert isinstance(skills, list)
@@ -744,7 +742,6 @@ def test_find_correct_uses_signature_types_instead_of_ast_resolution(
     )
     # Change the situation types without changing the AST or its resolved declaration.
     actual.arguments[0].type = registry.types["boolean"]
-    actual.return_type = registry.types["boolean"]
     registry.variables["P"] = registry.trace_acts[-1]
     output = solve_graph_full_reasoning(
         tmp_path, registry, model_dir="domain", time_limit_seconds=5

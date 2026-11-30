@@ -14,6 +14,7 @@ from src.ast_managers import prepare_code
 from src.coderenderer.html import extract_buttons_from_context, prepare_html_context
 from src.generator.compprehension_serializer import QuestionTemplateError
 from src.generator.pipeline import LearningProblemGeneratorPipeline
+from src.generator.problems import GenerationOptions
 from src.generator.registry import SituationRegistry
 from src.generator.serialization import registry_to_loqi
 from src.generator.utilities import code_manager_to_registry
@@ -169,13 +170,14 @@ def test_call_value_steps_reach_check_and_hint(monkeypatch: pytest.MonkeyPatch) 
 
 
 @pytest.mark.parametrize("with_trace", [False, True])
-def test_reasoning_explanations_include_both_languages(with_trace: bool) -> None:
+@pytest.mark.parametrize("correct", [False, True])
+def test_reasoning_explanations_include_both_languages(with_trace: bool, correct: bool) -> None:
     metadata = [
         {"name": "explanation", "locCode": "RU", "value": "Выполните <code>while</code>."},
         {"name": "explanation", "locCode": "EN", "value": "Execute <code>while</code>."},
     ]
     result = ReasoningResult(
-        result=False,
+        result=correct,
         final_node=TreeNode(
             "BranchResultNode",
             metadata=[
@@ -184,10 +186,10 @@ def test_reasoning_explanations_include_both_languages(with_trace: bool) -> None
             ],
         ),
         trace={
-            "branchResult": "ERROR",
+            "branchResult": "CORRECT" if correct else "ERROR",
             "elements": [{
                 "nodeType": "BranchResultNode",
-                "nodeResult": "ERROR",
+                "nodeResult": "CORRECT" if correct else "ERROR",
                 "metadata": metadata,
             }],
         } if with_trace else None,
@@ -275,6 +277,16 @@ def test_build_answer_objects_exports_action_names_only() -> None:
         isinstance(serializer.object_by_name(str(value)), Action)
         for value in answer_objects.values()
     )
+    names = context["trace_action_names"]
+    assert isinstance(names, dict)
+    assert all(str(value).split(",")[0] in names for value in answer_objects.values())
+    for action in serializer.render_result().objects:
+        if action.object_id.startswith("if_structure_action_BEGIN_"):
+            assert names[action.object_id]["RU"] == "начало ветвления на строках 1-4"
+            assert names[action.object_id]["EN"] == "begin of alternative on lines 1-4"
+        elif action.object_id.startswith("if_structure_action_END_"):
+            assert names[action.object_id]["RU"] == "завершение ветвления на строках 1-4"
+            assert names[action.object_id]["EN"] == "end of alternative on lines 1-4"
 
 
 def test_reason_trace_continues_from_accepted_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -485,6 +497,63 @@ def test_hint_trace_reports_finished_program(monkeypatch) -> None:
     assert payload["action"] is None
 
 
+@pytest.mark.parametrize("check_hint", [False, True])
+@pytest.mark.parametrize("finished", [False, True])
+def test_hint_check_explains_the_suggested_step(
+    monkeypatch: pytest.MonkeyPatch, check_hint: bool, finished: bool,
+) -> None:
+    builder = TraceBuilder(ast_node(1, "program_entry_point", body=[ast_node(2, "condition")]))
+    program = builder.construct(1, name="global_statements_structure")
+    action = builder.action(2, program, role="condition")
+    builder.act(program.begin_action())
+    serializer, _ = registry_to_loqi(builder.registry)
+    name = serializer.object_name(action)
+    assert name is not None
+    monkeypatch.setattr(playground_app, "load_situation", lambda *args: PlaygroundSituation(builder.registry))
+    calls: list[tuple[int, bool]] = []
+
+    def check(
+        directory: Path, registry: SituationRegistry, selected_trace: Sequence[TraceStep], **kwargs: object,
+    ) -> PipelineReasoningOutput:
+        calls.append((len(selected_trace), kwargs.get("json_trace") is True))
+        return PipelineReasoningOutput(
+            result=ReasoningResult(True, final_node=TreeNode("BranchResultNode", metadata=[
+                TreeNodeMetadataEntry("explanation", "EN", "Checked the last action."),
+            ])),
+            serializer=registry_to_loqi(registry)[0],
+            loqi_file=directory / "check.loqi", loqi_text="check input", exported_loqi=None,
+            trace_acts=[], trace_state=None, step_index=len(selected_trace) - 1,
+        )
+
+    def hint(directory: Path, registry: SituationRegistry, **kwargs: object) -> SimpleNamespace:
+        # findCorrect mutates its registry; main must start before the suggested step.
+        assert len(registry.trace_acts) == 1
+        hint_action = next(a for a in registry.all_actions() if a.rule.role == "condition")
+        registry.add(TraceAct(hint_action, None, registry))
+        return SimpleNamespace(
+            action=None if finished else hint_action, finished=finished, value=None,
+            output=SimpleNamespace(loqi_text="hint input"),
+        )
+
+    monkeypatch.setattr(playground_app, "check_graph_stepwise_reasoning", check)
+    monkeypatch.setattr(playground_app, "find_graph_next_correct_action", hint)
+    payload = playground_app.app.test_client().post(
+        "/hint-trace", json={"trace": [name], "check": check_hint},
+    ).get_json()
+
+    assert payload["ok"] is True
+    assert payload["finished"] is finished
+    if check_hint:
+        assert payload["reasoning"]["status"] == "correct"
+        assert payload["reasoning"]["explanations"] == ["Checked the last action."]
+        assert payload["loqi"] == "check input"
+        assert calls[-1] == (1 if finished else 2, True)
+    else:
+        assert "reasoning" not in payload
+        assert payload["loqi"] == "hint input"
+        assert calls == [(1, False)]
+
+
 def test_load_situation_with_seed_uses_first_generated_problem_values() -> None:
     code = textwrap.dedent(
         """
@@ -533,7 +602,7 @@ def test_index_embeds_problem_loqi_only_for_generated_problem(monkeypatch) -> No
     monkeypatch.setattr(
         playground_app,
         "load_situation",
-        lambda code, language, target_language, seed: default if seed is None else problem,
+        lambda code, language, target_language, seed, options: default if seed is None else problem,
     )
     client = playground_app.app.test_client()
     form = {"code": code, "language": "python", "target_language": ""}
@@ -559,7 +628,7 @@ def test_index_renders_export_tab_with_question_count_only_for_seed(monkeypatch)
     monkeypatch.setattr(
         playground_app,
         "load_situation",
-        lambda code, language, target_language, seed: default if seed is None else seeded,
+        lambda code, language, target_language, seed, options: default if seed is None else seeded,
     )
     client = playground_app.app.test_client()
     form = {"code": code, "language": "python", "target_language": ""}
@@ -573,6 +642,29 @@ def test_index_renders_export_tab_with_question_count_only_for_seed(monkeypatch)
     assert 'data-tab-name="tab-export"' in without_seed
     assert 'id="export-question-count"' not in without_seed
     assert "Render with a seed to export generated questions." in without_seed
+
+
+def test_render_and_hint_share_generation_options() -> None:
+    code = "if x:\n    y = 1\n"
+    options = GenerationOptions(skip_first_actions=1, disable_call_dropdown=True)
+    data = {"code": code, "language": "python", "generation_options": options.to_json()}
+    client = playground_app.app.test_client()
+
+    rendered = client.post("/", data=data).get_data(as_text=True)
+    assert 'id="generation-options-dialog"' in rendered
+    assert 'id="rendered_situation"' in rendered
+    situation = load_situation(code, "python", "", None, options)
+    assert situation.registry.config is not None
+    assert situation.registry.config.options == options
+    assert len(situation.registry.trace_acts) > 1
+    assert len(load_situation(code, "python", "", None).registry.trace_acts) == 1
+
+    hint = client.post("/hint-trace", json={**data, "trace": []}).get_json()
+    default_hint = client.post(
+        "/hint-trace", json={"code": code, "language": "python", "trace": []}
+    ).get_json()
+    assert hint["ok"] and default_hint["ok"]
+    assert hint["action"] != default_hint["action"]
 
 
 def _export_situation(monkeypatch) -> PlaygroundSituation:

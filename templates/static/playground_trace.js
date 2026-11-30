@@ -6,6 +6,7 @@ var pendingErrorStepIndex = null;
 // Имя действия трассы, чьи кнопки подсвечены во фрагменте кода.
 var highlightedTraceAction = null;
 var traceActionIdsByName = buildTraceActionIdsByName();
+const traceActionNames = JSON.parse(document.getElementById("trace_action_names")?.textContent || "{}");
 // LOQI окна просмотра: задачи, сгенерированной по seed, до первого Reason/Hint,
 // затем LOQI, поданный в reasoner последним запуском.
 var loqiViewerText = null;
@@ -14,6 +15,9 @@ var loqiMatches = [];
 var loqiMatchIndex = -1;
 const EXPLANATION_LANGUAGE_STORAGE_KEY = "playground.trace.explanationLanguage";
 const NO_CACHE_STORAGE_KEY = "playground.trace.noCache";
+const HINT_REPEAT_STORAGE_KEY = "playground.trace.hintRepeat";
+const HINT_REPEAT_MIN = 1;
+const HINT_REPEAT_MAX = 48;
 var lastReasoningPayload = null;
 
 function initializeNoCache() {
@@ -23,14 +27,88 @@ function initializeNoCache() {
     checkbox.addEventListener("change", () => storeValue(NO_CACHE_STORAGE_KEY, String(checkbox.checked)));
 }
 
-// Тело запросов /reason-trace и /hint-trace: ситуация из формы Render и шаги трассы.
-function traceRequestBody(trace) {
+function clampHintRepeat(value) {
+    const parsed = Number.parseInt(String(value), 10);
+    if (!Number.isInteger(parsed)) return HINT_REPEAT_MIN;
+    return Math.min(HINT_REPEAT_MAX, Math.max(HINT_REPEAT_MIN, parsed));
+}
+
+function updateHintRepeatSteps() {
+    const input = document.getElementById("hint-repeat-count");
+    const down = document.getElementById("hint-repeat-down");
+    const up = document.getElementById("hint-repeat-up");
+    if (!input || input.disabled) return;
+    const parsed = Number.parseInt(input.value, 10);
+    const value = Number.isInteger(parsed) ? parsed : HINT_REPEAT_MIN;
+    if (down) down.disabled = value <= HINT_REPEAT_MIN;
+    if (up) up.disabled = value >= HINT_REPEAT_MAX;
+}
+
+function commitHintRepeat() {
+    const input = document.getElementById("hint-repeat-count");
+    if (!input) return HINT_REPEAT_MIN;
+    const count = clampHintRepeat(input.value);
+    input.value = String(count);
+    storeValue(HINT_REPEAT_STORAGE_KEY, input.value);
+    updateHintRepeatSteps();
+    return count;
+}
+
+function stepHintRepeat(delta) {
+    const input = document.getElementById("hint-repeat-count");
+    if (!input || input.disabled) return;
+    input.value = String(clampHintRepeat(clampHintRepeat(input.value) + delta));
+    storeValue(HINT_REPEAT_STORAGE_KEY, input.value);
+    updateHintRepeatSteps();
+}
+
+function initializeHintRepeat() {
+    const input = document.getElementById("hint-repeat-count");
+    if (!input) return;
+    const stored = readStoredValue(HINT_REPEAT_STORAGE_KEY);
+    input.value = String(clampHintRepeat(stored === null ? input.value : stored));
+    input.addEventListener("input", () => {
+        if (input.value === "") {
+            updateHintRepeatSteps();
+            return;
+        }
+        const parsed = Number.parseInt(input.value, 10);
+        if (Number.isInteger(parsed) && (parsed < HINT_REPEAT_MIN || parsed > HINT_REPEAT_MAX)) {
+            input.value = String(clampHintRepeat(parsed));
+        }
+        updateHintRepeatSteps();
+    });
+    input.addEventListener("change", commitHintRepeat);
+    input.addEventListener("blur", commitHintRepeat);
+    updateHintRepeatSteps();
+}
+
+function setHintControlBusy(busy) {
+    const button = document.getElementById("hint-button");
+    const input = document.getElementById("hint-repeat-count");
+    const down = document.getElementById("hint-repeat-down");
+    const up = document.getElementById("hint-repeat-up");
+    if (button) button.disabled = busy;
+    if (input) input.disabled = busy;
+    if (busy) {
+        if (down) down.disabled = true;
+        if (up) up.disabled = true;
+        return;
+    }
+    updateHintRepeatSteps();
+}
+
+function hintAddedMessage(actions) {
+    const list = actions.length === 1 ? actions[0] : `${actions.length} actions: ${actions.join(", ")}`;
+    return `Hint: added ${list}`;
+}
+
+// Тело запросов /reason-trace и /hint-trace: параметры последнего Render и шаги трассы.
+function traceRequestBody(trace, check = false) {
     return JSON.stringify({
-        code: document.querySelector('textarea[name="code"]')?.value || "",
-        language: document.querySelector('select[name="language"]')?.value || "java",
-        target_language: document.querySelector('select[name="target_language"]')?.value || "",
-        seed: document.querySelector('input[name="seed"]')?.value || "",
+        ...RENDERED_SITUATION,
         trace,
+        check,
         no_cache: Boolean(document.getElementById("no-cache-checkbox")?.checked),
     });
 }
@@ -41,6 +119,7 @@ function initializeExplanationLanguage() {
     restoreSelectValue(select, EXPLANATION_LANGUAGE_STORAGE_KEY);
     select.addEventListener("change", () => {
         storeValue(EXPLANATION_LANGUAGE_STORAGE_KEY, select.value);
+        updateTraceView();
         if (lastReasoningPayload) renderReasoningResult(lastReasoningPayload);
     });
 }
@@ -72,7 +151,7 @@ function buildTraceActionIdsByName() {
 }
 
 function findCodeButtonsForTraceAction(actionName) {
-    const actionIds = traceActionIdsByName.get(actionName) || [];
+    const actionIds = traceActionIdsByName.get(actionName.split(",")[0]) || [];
     const elementIds = actionIds.map((actionId) => `answer_${actionId}`);
     return Array.from(document.querySelectorAll(".injected-button[id^='answer_']"))
         .filter((button) => elementIds.includes(button.id));
@@ -207,7 +286,14 @@ function createTraceItem(traceAction, index) {
     label.title = traceAction;
     const actionName = document.createElement("span");
     actionName.className = "trace-action-name";
-    actionName.textContent = traceAction;
+    const language = document.getElementById("explanation-language")?.value || "EN";
+    const names = traceActionNames[item.dataset.action];
+    const localizedName = names?.[language] || names?.EN;
+    if (localizedName) {
+        actionName.innerHTML = renderExplanationText(localizedName);
+    } else {
+        actionName.textContent = traceAction;
+    }
     label.appendChild(actionName);
     if (typeof traceHints[index] === "string" && traceHints[index]) {
         const hint = document.createElement("span");
@@ -385,49 +471,95 @@ async function requestHint() {
     const button = document.getElementById("hint-button");
     if (!button) return;
 
-    button.disabled = true;
+    const repeatCount = commitHintRepeat();
+    const repeatInput = document.getElementById("hint-repeat-count");
+    if (repeatInput) {
+        repeatInput.value = String(HINT_REPEAT_MIN);
+        commitHintRepeat();
+    }
+    setHintControlBusy(true);
     button.textContent = "Hinting...";
-    const requestedTrace = traceData.slice();
+    const added = [];
+    let lastPayload = null;
     try {
-        const response = await fetch("/hint-trace", {
-            method: "POST",
-            headers: {"Content-Type": "application/json"},
-            body: traceRequestBody(checkedTracePrefix()),
-        });
-        const payload = await response.json();
-        if (JSON.stringify(traceData) !== JSON.stringify(requestedTrace)) return;
-        rememberReasonerLoqi(payload, "Hint");
-        if (!payload.ok) {
+        for (let step = 1; step <= repeatCount; step++) {
+            if (repeatCount > 1) {
+                renderHintResult("unknown", `Hint ${step}/${repeatCount}...`, false);
+            }
+            const traceBefore = traceData.slice();
+            const response = await fetch("/hint-trace", {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: traceRequestBody(checkedTracePrefix(), step === repeatCount),
+            });
+            const payload = await response.json();
+            // Трассу изменили, пока шёл этот запрос: серия больше не продолжает прежний префикс.
+            if (JSON.stringify(traceData) !== JSON.stringify(traceBefore)) {
+                renderHintResult("unknown", "Hint stopped: the trace changed.");
+                return;
+            }
+            rememberReasonerLoqi(payload, "Hint");
+            if (!payload.ok) {
+                traceHints = payload.traceHints || [];
+                updateTraceView();
+                renderReasoningResult(payload);
+                return;
+            }
+            if (payload.finished) {
+                traceHints = payload.traceHints || [];
+                updateTraceView();
+                let finishedPayload = payload;
+                // Серия может закончиться раньше N: объясняем последний принятый шаг.
+                if (!payload.reasoning && checkedTracePrefix().length > 0) {
+                    const response = await fetch("/reason-trace", {
+                        method: "POST",
+                        headers: {"Content-Type": "application/json"},
+                        body: traceRequestBody(checkedTracePrefix()),
+                    });
+                    finishedPayload = await response.json();
+                    if (JSON.stringify(traceData) !== JSON.stringify(traceBefore)) return;
+                    rememberReasonerLoqi(finishedPayload, "Hint check");
+                    traceHints = finishedPayload.traceHints || [];
+                    setPendingErrorStep(finishedPayload.ok ? finishedPayload.failedStepIndex : null);
+                    updateTraceView();
+                }
+                renderHintResult(
+                    "correct",
+                    added.length === 0
+                        ? "Program is fully traced: no next action, trace unchanged."
+                        : `${hintAddedMessage(added)}. Program is fully traced.`,
+                    true,
+                    finishedPayload,
+                );
+                return;
+            }
+            appendTraceAction(payload.action);
+            added.push(payload.action);
             traceHints = payload.traceHints || [];
+            lastPayload = payload;
             updateTraceView();
-            renderReasoningResult(payload);
-            return;
         }
-        if (payload.finished) {
-            traceHints = payload.traceHints || [];
-            updateTraceView();
-            renderHintResult("correct", "Program is fully traced: no next action, trace unchanged.");
-            return;
-        }
-        appendTraceAction(payload.action);
-        traceHints = payload.traceHints || [];
-        updateTraceView();
-        renderHintResult("unknown", `Hint: added ${payload.action}`);
+        setPendingErrorStep(lastPayload?.failedStepIndex);
+        renderHintResult("unknown", hintAddedMessage(added), true, lastPayload);
     } catch (error) {
         renderReasoningResult({ok: false, error: String(error)});
     } finally {
-        button.disabled = false;
         button.textContent = "Hint";
+        setHintControlBusy(false);
     }
 }
 
-function renderHintResult(status, message) {
+function renderHintResult(status, message, scroll = true, payload = null) {
+    if (payload && (!payload.ok || payload.reasoning)) {
+        renderReasoningResult({...payload, hintMessage: message});
+        return;
+    }
     renderReasoningResult(null);
     const statusBox = document.getElementById("reason-status");
     if (!statusBox) return;
     statusBox.className = `reason-alert ${status}`;
     statusBox.textContent = message;
-    scrollToReasonStatus();
+    if (scroll) scrollToReasonStatus();
 }
 
 function scrollToReasonStatus() {
@@ -436,15 +568,15 @@ function scrollToReasonStatus() {
 }
 
 function openCorrectTrace() {
+    if (!RENDERED_SITUATION) return;
     const form = document.createElement("form");
     form.method = "POST";
     form.action = "/tracing";
     form.target = "_blank";
     form.style.display = "none";
-    appendHiddenInput(form, "code", document.querySelector('textarea[name="code"]')?.value || "");
-    appendHiddenInput(form, "language", document.querySelector('select[name="language"]')?.value || "java");
-    appendHiddenInput(form, "target_language", document.querySelector('select[name="target_language"]')?.value || "");
-    appendHiddenInput(form, "seed", document.querySelector('input[name="seed"]')?.value || "");
+    for (const name of ["code", "language", "target_language", "seed", "generation_options"]) {
+        appendHiddenInput(form, name, RENDERED_SITUATION[name]);
+    }
     document.body.appendChild(form);
     form.submit();
     form.remove();
@@ -513,6 +645,7 @@ function renderReasoningResult(payload) {
         headerLines.join(""),
         badgeParts.length > 0 ? `<div class="reason-alert-badges">${badgeParts.join("")}</div>` : "",
         "</div>",
+        payload.hintMessage ? `<div class="reason-line">${escapeHtml(payload.hintMessage)}</div>` : "",
         explanationHtml,
     ].join("");
 
@@ -828,4 +961,5 @@ initializeLoqiModal();
 initializeProblemLoqi();
 initializeExplanationLanguage();
 initializeNoCache();
+initializeHintRepeat();
 updateTraceView();

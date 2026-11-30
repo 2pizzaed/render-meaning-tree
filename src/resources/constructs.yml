@@ -667,7 +667,8 @@ func_def_structure:
   kind: compound.procedure.noop
   ast_node: ['function_definition', 'method_definition']
   metadata:
-    locale_trace_name: "function_def"
+    # Определение «выполняется» только как тело функции при вызове: так его и называем.
+    locale_trace_name: "function_body"
     locale_pronoun: "it"
     identifier: true
   actions:
@@ -678,6 +679,10 @@ func_def_structure:
         property_path: 'declaration / name'
     - role: func_body
       kind: compound
+      metadata:
+        locale_trace_name: "function_body"
+        locale_pronoun: "it"
+        identifier: true
       identification:
         property: 'body'
   transitions:
@@ -714,6 +719,10 @@ func_call_structure:
     - role: END
       opaque: true
       kind: END.annotated
+      metadata:
+        # Возврат к месту вызова и код этого вызова.
+        locale_pronoun: "he"
+        raw_explanation: '${translate("function_call_end")} <code class="id">${ast_code}</code> ${ast_location}'
       effects:
         - interruption_stop: return
   transitions:

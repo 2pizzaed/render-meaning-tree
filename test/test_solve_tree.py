@@ -1420,15 +1420,16 @@ SEQUENCE_CASES: list[tuple[object, ...]] = [
         y = 3
         """,
         {
-            2: ["body", "first", "first_case"],
-            3: ["case_branch", "first"],
-            4: ["next"],
-            6: ["default_branch", "first"],
-            7: ["next"],
+            2: ["body", "first"],
+            3: ["first_case"],
+            4: ["case_branch", "first"],
+            5: ["next"],
+            7: ["default_branch", "first"],
+            8: ["next"],
         },
-        [(1, 2), (1, 1), (2, 2), (3, 1), (4, 0), (7, 0)],
+        [(1, 2), (1, 1), (3, 0), (4, 1), (5, 0), (8, 0)],
         "python_match_break_exits_loop.loqi",
-        {(1, 1): [True, True, False], (2, 2): [True]},
+        {(1, 1): [True, True, False], (3, 0): [True]},
     ),
 ]
 

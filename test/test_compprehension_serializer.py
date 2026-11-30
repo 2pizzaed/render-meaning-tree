@@ -1,6 +1,7 @@
 import json
 import re
 import textwrap
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -15,16 +16,24 @@ from src.generator.compprehension_serializer import (
     problem_to_question_template,
     question_name,
 )
+from src.generator.concepts import CONCEPTS, PARTIAL_TRACE_CONCEPT
 from src.generator.pipeline import LearningProblemGeneratorPipeline
 from src.generator.pipeline.classification import integral_complexity
-from src.generator.problems import LearningProblem, ProblemGenerationConfig
+from src.generator.problems import (
+    GenerationOptions,
+    LearningProblem,
+    ProblemGenerationConfig,
+)
 from src.generator.question_html import render_question_html
 from src.generator.registry import SituationRegistry
+from src.generator.skills import CALL_VALUE_SKILL
 from src.generator.utilities import (
     code_snippet_to_question_templates,
     problem_statement_registry,
+    problems_to_question_templates,
 )
 from src.generator.value_plan import ActionKey, action_key
+from src.helpers.bitflags import pack_flags
 from src.model.situation import SemanticValue
 
 SCHEMA_PATH = (
@@ -75,6 +84,22 @@ def test_question_name_has_no_leading_underscores():
     assert name.startswith("1 _ n def f_n_")
     assert dash.startswith("x _ 1_3_")
     assert re.fullmatch(r"3_[0-9a-f]{10}", empty_excerpt)
+
+
+def test_question_name_adds_hash_of_non_default_generation_options():
+    name = question_name("x = 1", 1, {})
+
+    assert question_name("x = 1", 1, {}, GenerationOptions()) == name
+    dropdown = question_name("x = 1", 1, {}, GenerationOptions(disable_call_dropdown=True))
+    skipped = question_name("x = 1", 1, {}, GenerationOptions(skip_first_actions=1))
+    assert re.fullmatch(rf"{re.escape(name)}_[0-9a-f]{{10}}", dropdown)
+    assert len({name, dropdown, skipped}) == 3
+
+
+def _tree_hash(statement: SituationRegistry) -> int:
+    tree_hash = statement.code.ast.root.get("unique_hash")
+    assert isinstance(tree_hash, int)
+    return tree_hash
 
 
 def test_question_name_cuts_code_excerpt():
@@ -232,6 +257,36 @@ def test_step_out_of_annotated_call_offers_every_call_of_function():
     assert soup.select_one("script") is not None
 
 
+def test_disabled_call_dropdown_leaves_step_out_without_values():
+    code = textwrap.dedent(
+        """
+        def f(n):
+            return n
+        f(1)  # <! (-, "f(1)") >
+        """
+    )
+    config = replace(FAST_CONFIG, options=GenerationOptions(disable_call_dropdown=True))
+    pipeline = LearningProblemGeneratorPipeline.from_code(prepare_code(code, "python"), config=config)
+    [problem] = pipeline.run().results()
+    statement = problem_statement_registry(pipeline.registry, problem)
+
+    html = render_question_html(statement)
+    template = problem_to_question_template(problem, statement, html)
+
+    answers = template["commonQuestion"]["questionData"]["answerObjects"]
+    assert html.call_value_menus == {}
+    assert "step-out" in {answer["hyperText"] for answer in answers}
+    assert all("," not in answer["domainInfo"] for answer in answers)
+    soup = BeautifulSoup(html.text, "html.parser")
+    assert soup.select(".call-value-menu, [data-comp-ph-custom-click]") == []
+    # Значение вызова не отправляется, и граф не может поставить скилл его проверки.
+    assert CALL_VALUE_SKILL not in problem.skills
+    # Вопрос без dropdown не заменяет в банке тот же вопрос с dropdown.
+    assert template["metadataList"][0]["name"] != question_name(
+        problem.code, _tree_hash(statement), problem.values
+    )
+
+
 def test_call_end_hints_follow_exit_order_of_sequential_calls():
     code = textwrap.dedent(
         """
@@ -339,6 +394,8 @@ def test_template_metadata(templates: list[dict[str, Any]]):
         assert metadata["name"] == question["questionData"]["questionName"]
         assert question["tags"] == ["python"]
         assert {"if", "else"} & set(question["concepts"])
+        assert PARTIAL_TRACE_CONCEPT not in question["concepts"]
+        assert metadata["traceConceptBits"] == metadata["conceptBits"]
 
     names = [template["metadataList"][0]["name"] for template in templates]
     assert len(set(names)) == len(names)
@@ -364,6 +421,94 @@ def test_templates_without_origin_omit_origin_fields():
     metadata = template["metadataList"][0]
     assert "origin" not in metadata
     assert "originLicense" not in metadata
+
+
+def test_skipped_steps_are_in_statement_trace_and_not_in_solution_steps():
+    options = GenerationOptions(skip_first_actions=2, skip_steps_after=3)
+    templates = code_snippet_to_question_templates(
+        BRANCH_CODE, config=replace(FAST_CONFIG, options=options)
+    )
+
+    assert len(templates) == 2
+    for template in templates:
+        ttl = template["commonQuestion"]["questionData"]["statementFactsTTL"]
+        # Из четырёх шагов студента два уже выполнены, а после третьего - выполняет тренажёр.
+        assert template["metadataList"][0]["solutionSteps"] == 1
+        assert PARTIAL_TRACE_CONCEPT in template["commonQuestion"]["concepts"]
+        # Корневой акт, два шага студента и структурные действия перед ветвью.
+        assert len(re.findall(r"rdf:type\s+:TraceAct\b", ttl)) > 3
+        assert re.search(r':skip_steps_after\s+"3"\^\^xsd:int', ttl)
+
+
+@pytest.mark.parametrize(("skip_steps_after", "partial"), [(0, False), (4, False), (3, True)])
+def test_partial_trace_concept_marks_reduced_student_steps(
+    generated: tuple[LearningProblemGeneratorPipeline, list[LearningProblem]],
+    skip_steps_after: int,
+    partial: bool,
+):
+    pipeline, [problem, *_] = generated
+    statement = problem_statement_registry(pipeline.registry, problem)
+    assert statement.config is not None
+    statement.config = replace(
+        statement.config, options=GenerationOptions(skip_steps_after=skip_steps_after)
+    )
+
+    template = problem_to_question_template(problem, statement, render_question_html(statement))
+
+    # У задачи четыре шага студента: M = 4 их не сокращает, как и M = 0.
+    [metadata] = template["metadataList"]
+    assert (PARTIAL_TRACE_CONCEPT in template["commonQuestion"]["concepts"]) is partial
+    # Концепт можно сделать целевым: CompPrehension ищет целевые концепты в traceConceptBits.
+    assert metadata["traceConceptBits"] == metadata["conceptBits"]
+    assert (metadata["conceptBits"] != pack_flags(CONCEPTS, problem.concepts)) is partial
+    # Вопрос, который флаги не меняют, совпадает с выгрузкой без флагов по имени и по TTL.
+    default_name = question_name(problem.code, _tree_hash(statement), problem.values)
+    assert (metadata["name"] != default_name) is partial
+    ttl = template["commonQuestion"]["questionData"]["statementFactsTTL"]
+    effective = skip_steps_after if partial else 0
+    assert re.search(rf':skip_steps_after\s+"{effective}"\^\^xsd:int', ttl)
+
+
+def test_disabled_call_dropdown_keeps_name_of_question_without_calls(
+    generated: tuple[LearningProblemGeneratorPipeline, list[LearningProblem]],
+):
+    pipeline, [problem, *_] = generated
+    statement = problem_statement_registry(pipeline.registry, problem)
+    assert statement.config is not None
+    statement.config = replace(
+        statement.config, options=GenerationOptions(disable_call_dropdown=True)
+    )
+
+    template = problem_to_question_template(problem, statement, render_question_html(statement))
+
+    # Без вызовов dropdown нет, и вопрос не отличается от основного банка.
+    assert template["metadataList"][0]["name"] == question_name(
+        problem.code, _tree_hash(statement), problem.values
+    )
+
+
+def test_skipping_all_student_steps_is_an_error():
+    options = GenerationOptions(skip_first_actions=4)
+
+    with pytest.raises(ValueError, match="skip_first_actions=4"):
+        code_snippet_to_question_templates(BRANCH_CODE, config=replace(FAST_CONFIG, options=options))
+
+
+@pytest.mark.parametrize("explicit", [True, False])
+def test_explicit_compound_boundaries_control_cpp_block_buttons(explicit: bool):
+    code = "int x = 3;\nif (x > 2) {\n    x = 1;\n}\n"
+    options = GenerationOptions(explicit_compound_boundaries=explicit)
+    pipeline = LearningProblemGeneratorPipeline.from_code(
+        prepare_code(code, "c++"), config=replace(FAST_CONFIG, options=options)
+    )
+    problems = pipeline.run().results()
+    templates = problems_to_question_templates(pipeline, problems)
+
+    assert problems and len(templates) == len(problems)
+    for template in templates:
+        answers = template["commonQuestion"]["questionData"]["answerObjects"]
+        # Без явных границ BEGIN/END блоков прозрачны, как в Python: кнопки stop у «}» нет.
+        assert ("stop" in {answer["hyperText"] for answer in answers}) is explicit
 
 
 def test_repeated_function_calls_are_exported_with_answer_per_call():

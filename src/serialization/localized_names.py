@@ -23,6 +23,9 @@
 последовательности сворачиваются в один пробел; лимит — ``MAX_CODE_NAME_LENGTH``
 символов. Если код длиннее или недоступен, остаётся идентификатор, а без него —
 «действие». Определения функций и имена ролей сохраняют прежний формат.
+Конструкция, узел которой занят составным действием (``kind: compound``) с
+собственными метаданными, называется по этому действию: блок кода в теле функции —
+«тело функции». Её ``BEGIN``/``END`` называются так же.
 Возвраты дополняются именем ближайшего окружающего определения функции или метода;
 номер строки берётся у самого оператора возврата.
 
@@ -37,12 +40,18 @@
 ``ConstructSpec``.
 
 Вместо ``locale_trace_name`` метаданные могут задать ``raw_explanation`` — готовое
-имя-шаблон, например ``${translate("begin")}[case='р'] ... ${X}``. Оно заменяет
-всё собранное выше (название, ``keyword``, идентификатор, номер строки и
+имя-шаблон, например ``${translate("begin")}[case='р'] ... ${ast_code}``. Оно
+заменяет всё собранное выше (название, ``keyword``, идентификатор, номер строки и
 ``begin``/``end``); приставки ``TraceAct`` сохраняются. Для каждого языка
-раскрываются только вызовы ``${translate("key")}`` (строка бандла, ``[case=...]``
-склоняет её в русском), остальной текст, в том числе ``${X}``, переносится без
-изменений. Функция ``translate`` есть только здесь: в шаблонах объяснений TPG её нет.
+раскрываются вызовы ``${translate("key")}`` (строка бандла, ``[case=...]``
+склоняет её в русском), ``${ast_code}`` — исходный текст узла одной строкой
+с экранированием HTML, ``${ast_line}`` и ``${ast_line_end}`` — номера первой
+и последней строк узла. ``${ast_location}`` даёт локализованную подпись:
+«на строке 1» или «на строках 1-5»; обычные имена используют тот же формат.
+Без кода или номера строки соответствующая подстановка даёт пустую строку.
+Остальной текст, в том числе прочие ``${X}`` и экранирование ``\\$``, переносится
+без изменений. Эти подстановки есть только здесь: в шаблонах
+объяснений TPG их нет.
 """
 
 from __future__ import annotations
@@ -74,7 +83,6 @@ from src.serialization.loqi import (
 )
 from src.types import Node
 
-ON_LINE_KEY = "on_line"
 TRACED_PREFIX_KEY = "traced_prefix"
 TRACED_SUFFIX_KEY = "traced_suffix"
 MAX_CODE_NAME_LENGTH = 48
@@ -200,23 +208,48 @@ class NamingContext:
             for construct in self.index.objects_of_type("ConcreteConstruct")
             if (ast_id := ast_id_of(construct)) is not None
         }
+        # Конструкция на месте составного действия с собственным именем называется по нему:
+        # блок кода в теле функции — «тело функции». Inline-действия не учитываются:
+        # условие и вызов функции в нём делят один узел, но вызов остаётся вызовом.
+        self._compound_role_metadata: dict[int, NameMetadata] = {}
+        for action in self.index.objects_of_type("ConcreteAction"):
+            spec = self.index.target(action, "derivedFrom")
+            kind = LoqiRenderIndex.property_value(spec, "kind") if spec is not None else None
+            ast_id = ast_id_of(action)
+            if (
+                isinstance(kind, str)
+                and kind.startswith("compound")
+                and ast_id in self._constructs_by_ast_id
+                and (metadata := NameMetadata.from_spec(spec)) is not None
+            ):
+                self._compound_role_metadata[ast_id] = metadata
         # Поиск строки проходит по всем токенам, а одно действие встречается
         # в трассе многократно.
-        self.line = cache(self._line)
+        self.line_range = cache(self._line_range)
 
     def construct_for(self, ast_id: int | None) -> LoqiObject | None:
         return self._constructs_by_ast_id.get(ast_id) if ast_id is not None else None
+
+    def construct_metadata(self, construct: LoqiObject) -> NameMetadata | None:
+        """Имя конструкции: по составному действию на её месте, иначе по её Spec."""
+        ast_id = ast_id_of(construct)
+        role_metadata = self._compound_role_metadata.get(ast_id) if ast_id is not None else None
+        return role_metadata or NameMetadata.from_spec(self.index.target(construct, "derivedFrom"))
 
     def node(self, ast_id: int | None) -> Node | None:
         if self.code is None or ast_id is None:
             return None
         return self.code.get_node_by_id(ast_id)
 
-    def short_code(self, ast_id: int | None) -> str | None:
+    def node_code(self, ast_id: int | None) -> str:
+        """Исходный текст узла одной строкой; пустая строка, если кода нет."""
         if self.code is None or ast_id is None:
-            return None
+            return ""
         code = self.code.code_piece(ast_id)
-        compact = " ".join(code.split()) if code else ""
+        return " ".join(code.split()) if code else ""
+
+    def short_code(self, ast_id: int | None) -> str | None:
+        compact = self.node_code(ast_id)
         return compact if compact and len(compact) <= MAX_CODE_NAME_LENGTH else None
 
     def identifier(self, ast_id: int | None) -> str | None:
@@ -253,10 +286,11 @@ class NamingContext:
         )
         return rule if rule is not None and rule.is_atomic_inline else None
 
-    def _line(self, ast_id: int | None) -> int | None:
+    def _line_range(self, ast_id: int | None) -> tuple[int, int] | None:
+        """Номера первой и последней строк узла, если его позиция известна."""
         if self.code is None or ast_id is None:
             return None
-        return self.code.code_line_number_by_id(ast_id)
+        return self.code.line_number_range(ast_id)
 
 
 # Строка — готовое имя без перевода, одинаковое во всех языках.
@@ -265,7 +299,7 @@ type NameResolver = Callable[[LoqiObject, NamingContext], NameParts | str | None
 
 def resolve_construct(obj: LoqiObject, ctx: NamingContext) -> NameParts | None:
     ast_id = ast_id_of(obj)
-    metadata = NameMetadata.from_spec(ctx.index.target(obj, "derivedFrom")) or ctx.node_type_metadata(ast_id)
+    metadata = ctx.construct_metadata(obj) or ctx.node_type_metadata(ast_id)
     return NameParts(metadata or DEFAULT_NAME_METADATA, ast_id)
 
 
@@ -280,7 +314,7 @@ def resolve_action(obj: LoqiObject, ctx: NamingContext) -> NameParts | None:
     spec = ctx.index.target(obj, "derivedFrom")
     metadata = NameMetadata.from_spec(spec)
     if metadata is None and (construct := ctx.construct_for(ast_id)) is not None:
-        metadata = NameMetadata.from_spec(ctx.index.target(construct, "derivedFrom"))
+        metadata = ctx.construct_metadata(construct)
     if metadata is None and (inline_rule := ctx.inline_rule(ast_id)) is not None:
         metadata = NameMetadata.from_metadata(inline_rule.metadata)
     if metadata is None:
@@ -360,18 +394,19 @@ def localized_name_entries(
     languages: tuple[str, ...],
     ctx: NamingContext,
 ) -> list[LoqiMetadataEntry]:
-    line = ctx.line(parts.ast_id)
+    line, line_end = ctx.line_range(parts.ast_id) or (None, None)
     metadata = parts.metadata
     identifier: str | None = None
     if (
         metadata.raw_explanation is None
-        and metadata.trace_name == "return"
+        and metadata.trace_name in {"return", "function_body"}
         and ctx.code is not None
         and parts.ast_id is not None
     ):
         path = ctx.code.ast.get_path(parts.ast_id)
+        # Сам узел тоже: у действия func вызова узел — это определение функции.
         definition = (
-            path.find_first_parent(lambda node: node.instanceof("function_definition"))
+            path.find_first(lambda node: node.instanceof("function_definition"))
             if path is not None
             else None
         )
@@ -388,10 +423,13 @@ def localized_name_entries(
             parts = replace(parts, metadata=replace(metadata, trace_name=None))
     elif metadata.identifier:
         identifier = ctx.identifier(parts.ast_id)
+    ast_code = ctx.node_code(parts.ast_id) if metadata.raw_explanation is not None else ""
     entries = [
         LoqiMetadataEntry(
             name=localized_name_key(lang),
-            value=format_localized_name(parts, bundle, lang, line=line, identifier=identifier),
+            value=format_localized_name(
+                parts, bundle, lang, line=line, line_end=line_end, identifier=identifier, ast_code=ast_code
+            ),
         )
         for lang in languages
     ]
@@ -406,11 +444,16 @@ def format_localized_name(
     lang: str,
     *,
     line: int | None = None,
+    line_end: int | None = None,
     identifier: str | None = None,
+    ast_code: str = "",
 ) -> str:
     metadata = parts.metadata
     if metadata.raw_explanation is not None:
-        name = expand_raw_explanation(metadata.raw_explanation, bundle, lang)
+        name = expand_raw_explanation(
+            metadata.raw_explanation, bundle, lang, ast_code=ast_code,
+            ast_line=line, ast_line_end=line_end,
+        )
     else:
         words = [bundle.translate(metadata.trace_name, lang)] if metadata.trace_name else []
         if metadata.keyword:
@@ -418,7 +461,7 @@ def format_localized_name(
         if identifier:
             words.append(f'<code class="id">{escape(identifier)}</code>')
         if line is not None:
-            words.append(f"{bundle.translate(ON_LINE_KEY, lang)} {line}")
+            words.append(format_ast_location(bundle, lang, line, line_end))
         name = " ".join(words)
         if parts.boundary_key is not None:
             if lang == "ru":
@@ -429,13 +472,42 @@ def format_localized_name(
     return " ".join(word for word in affixed if word)
 
 
-def expand_raw_explanation(template: str, bundle: MessageBundle, lang: str) -> str:
-    """Раскрывает в ``template`` только ``${translate("key")}[модификаторы]`` для ``lang``."""
+def format_ast_location(
+    bundle: MessageBundle, lang: str, line: int | None, line_end: int | None,
+) -> str:
+    """Локализованная подпись строки или диапазона строк узла."""
+    if line is None:
+        return ""
+    if line_end is not None and line_end != line:
+        return f"{bundle.translate('on_lines', lang)} {line}-{line_end}"
+    return f"{bundle.translate('on_line', lang)} {line}"
+
+
+def expand_raw_explanation(
+    template: str, bundle: MessageBundle, lang: str, *, ast_code: str = "",
+    ast_line: int | None = None, ast_line_end: int | None = None,
+) -> str:
+    """Раскрывает перевод, код узла и номера его строк для ``lang``.
+
+    ``ast_code`` — исходный текст узла. В имя он попадает с экранированием HTML.
+    """
+    safe_code = escape(ast_code)
 
     def translate(key: object) -> str:
         return bundle.translate(str(key), lang)
 
-    return interpolate(template, {}, modifiers_for_language(lang), {"translate": translate}, unescape=False)
+    return interpolate(
+        template,
+        {
+            "ast_code": safe_code,
+            "ast_line": str(ast_line) if ast_line is not None else "",
+            "ast_line_end": str(ast_line_end) if ast_line_end is not None else "",
+            "ast_location": format_ast_location(bundle, lang, ast_line, ast_line_end),
+        },
+        modifiers_for_language(lang),
+        {"translate": translate},
+        unescape=False,
+    )
 
 
 def localized_name_key(lang: str) -> str:

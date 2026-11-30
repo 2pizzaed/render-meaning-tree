@@ -19,11 +19,23 @@
 - Briefly justify the proposed TPG change: which reasoning rule it represents, why existing graph logic cannot be reused or adjusted more simply, and why any added complexity is necessary. Syntax validation alone is insufficient.
 - If a proposed reasoner or domain change cannot be validated locally, say exactly what was checked and what remains unverified.
 
+## TPG Explanation Quality
+
+1. For `conclude: error/false`, explain the selected answer's error without revealing the correct answer; identify the selected object or location when helpful.
+2. Explain the domain rule and its application to the situation, using only causes established by the graph's checks.
+3. Avoid vague «то»/«там»; use «этот»/«эти» only with clear referents. Prefer localized object names via substitutions such as `${A}[case='р']`.
+4. Write for beginners; terms already used in action and object names may be assumed familiar. Avoid internal engine terminology.
+5. Use short, direct sentences without tautology or unnecessary repetition; clarity takes priority over brevity.
+
+Check the rendered text with actual names and case modifiers, and keep RU/EN meanings aligned.
+
 ## Validation And Testing
 
 Use `uv` for project commands.
 
 Use pytest for routine validation. Run the playground e2e check only when the user explicitly asks for it, and only on the dataset or input files they specified. Do not substitute another dataset or expand the requested dataset. If the requested dataset is unclear, clarify it before running e2e.
+
+When checking existing TPG behavior on a snippet outside the test cases, analyze the scenario and add a self-contained case to the relevant tests using inline code or an existing fixture. Do not create a snippet file just to run tests or make tests depend on a path to the example file.
 
 - `uv run pytest` - run the test suite without playground e2e; prefer specific relevant test files for focused changes.
 - `uv run pytest -m e2e` - run the excluded playground e2e checks.
@@ -31,9 +43,9 @@ Use pytest for routine validation. Run the playground e2e check only when the us
 - `uv run pyright` - type-check Python code.
 - `uv run find-correct-trace-actions` - inspect the sequence of actions produced by the `findCorrect` reasoning flow for a code snippet.
 - `uv run render-construct-automaton` - render a construct transition automaton from construct rules for debugging rule flow.
-- `uv run generate-problems` (same as `uv run main.py`) - generate learning problems for a code snippet and print the selected ones; `--output DIR` saves them as CompPrehension question JSON files; `--target-language LANG` generates problems on the MeaningTree translation of the snippet.
+- `uv run generate-problems` (same as `uv run main.py`) - generate learning problems for a code snippet and print the selected ones; `--output DIR` saves them as CompPrehension question JSON files; `--target-language LANG` generates problems on the MeaningTree translation of the snippet; `--features JSON` sets `GenerationOptions` flags.
 - `uv run playground` - start the Flask playground (`test/playground/app.py`). Reason and Hint continue from the exported LOQI of the longest already accepted trace prefix (in-memory cache keyed by situation, `domain/` file mtimes and prefix steps); the `No cache` checkbox in Answer Trace (`no_cache: true` in `/reason-trace` and `/hint-trace`) rechecks the whole trace step by step.
-- `uv run playground-e2e FILE [--seed N] [--limit N] [--no-cache] [--language LANG] [--target-language LANG]` - e2e check of the playground for a snippet without a running server (`test/tools/playground_e2e.py`): presses action buttons with Reason until the graph reports the finished program (`everything_evaluated`; more than `--limit` accepted steps is an error), then checks that Hint suggests the same action on every step; prints the accepted action order. `--target-language` translates the snippet as the playground translation selector does.
+- `uv run playground-e2e FILE [--seed N] [--limit N] [--no-cache] [--language LANG] [--target-language LANG] [--features JSON]` - e2e check of the playground for a snippet without a running server (`test/tools/playground_e2e.py`): presses action buttons with Reason until the graph reports the finished program (`everything_evaluated`; more than `--limit` accepted steps is an error), then checks that Hint suggests the same action on every step; prints the accepted action order. `--target-language` translates the snippet as the playground translation selector does; `--features` sets `GenerationOptions` flags for Render, Reason and Hint (for example `{"disable_call_dropdown": true}`).
 - `uv run render-code-html (FILE | --stdin --lang LANG) [-o OUT] [--no-buttons] [--no-style] [--no-icon-styles]` - render a code snippet to static HTML (`templates/code_component.html`) and print it to stdout (UTF-8) or write it to `-o`; the language of FILE is taken from its extension unless `--lang` is given; the output starts with a Remix Icon CDN stylesheet link for button icons unless `--no-buttons` or `--no-icon-styles` (`src/cli/render_code_html.py`).
 - `uv run annotate-trace` - run a Python snippet and print it with `<! … >` value markers built from its real execution trace (`test/tools/annotate_trace.py`).
 - `uv run tree-loqi-to-xml` - convert a TPG/LOQI tree file to XML for syntax and build diagnostics.

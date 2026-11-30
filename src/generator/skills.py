@@ -42,6 +42,8 @@ SKILLS: dict[str, int] = {
     "call_exact_match_preferred": bit(17),
     "call_owner_preferred": bit(18),
 }
+# Проверка значения вызова, выбранного в dropdown кнопки step-out.
+CALL_VALUE_SKILL = "call_return_matches_activation"
 
 # Умения, которые может нарушить ошибочный ответ (skill у conclude: error).
 ERRORNEOUS_SKILLS: set[str] = {

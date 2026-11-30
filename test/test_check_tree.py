@@ -39,7 +39,13 @@ import pytest
 from src.generator.helpers import line_actions
 from src.generator.registry import SituationRegistry
 from src.generator.utilities import code_snippet_to_registry
+from src.helpers.templating import interpolate
 from src.helpers.tpg import restore_trace_from_loqi, solve_pipeline_reasoning
+from src.helpers.tpg.explanations import (
+    ExplanationType,
+    collect_explanations_from_trace,
+    flatten_explanation_texts,
+)
 from src.model.situation import Action, SemanticValue, TraceAct
 from src.tpg_domain import ReasoningResult
 
@@ -1127,6 +1133,24 @@ CHECK_CASES: list[Any] = [
         value_patches=((2, "first_cond", [False, True]),),
     ),
     CheckCase(
+        # Вызов в присваивании завершился, а акт самого присваивания ещё не записан:
+        # возврат к предыдущему оператору — повтор пройденного действия, а не общий отказ.
+        id="previous_statement_after_call_in_assignment_returned",
+        language="python",
+        code="""
+def f(n):
+    return n
+
+x = 1
+r = f(x)
+print(r)
+""",
+        advance_to=(6, "END", "func_call_structure"),
+        action=(5, "first"),
+        expected_skills=("passed_action_repeat",),
+        unexpected_skills=("actions_in_order",),
+    ),
+    CheckCase(
         # Второй выход подряд из хвостового вызова берёт следующее значение (down(1)).
         id="tail_call_second_exit_takes_next_value",
         language="python",
@@ -1503,11 +1527,11 @@ CHECK_CASES: list[Any] = [
         id="python_match_break_exits_loop",
         language="python",
         code=PYTHON_MATCH_BREAK,
-        advance_to=(4, "next"),
-        action=(7, "next"),
+        advance_to=(5, "next"),
+        action=(8, "next"),
         expected_skills=("interruption_exits_constructs", "actions_in_order"),
         expected_correct=True,
-        value_patches=((1, "cond", [True, True, False]), (2, "first_case", [True])),
+        value_patches=((1, "cond", [True, True, False]), (3, "first_case", [True])),
     ),
     # --- Порядок и агрегация критериев: первопричина вместо побочного диагноза ---
     CheckCase(
@@ -1752,7 +1776,7 @@ CHECK_CASES: list[Any] = [
         action=(3, "END", "func_call_structure"),
         value=((7, "END", "func_call_structure"), 0),
         expected_skills=("call_return_matches_activation",),
-        expected_explanation="не относится к этому месту вызова",
+        expected_explanation="ещё не выполнено до конца",
         value_patches=RECURSION_VALUES,
     ),
     CheckCase(
@@ -1765,6 +1789,71 @@ CHECK_CASES: list[Any] = [
         value=((3, "END", "func_call_structure"), 0),
         expected_skills=("call_return_matches_activation",),
         expected_explanation="уже завершился",
+        value_patches=RECURSION_VALUES,
+    ),
+    CheckCase(
+        id="call_return_premature_value_at_own_site",
+        language="python",
+        code=RECURSION_RETURN_ANNOTATED,
+        advance_to=(4, "next"),
+        action=(7, "END", "func_call_structure"),
+        value=((7, "END", "func_call_structure"), 0),
+        expected_skills=("call_return_matches_activation",),
+        expected_explanation="ещё не выполнено до конца",
+        value_patches=RECURSION_VALUES,
+    ),
+    CheckCase(
+        id="call_return_ready_value_at_wrong_site",
+        language="python",
+        code=RECURSION_RETURN_ANNOTATED,
+        advance_to=(4, "next"),
+        action=(7, "END", "func_call_structure"),
+        value=((3, "END", "func_call_structure"), 0),
+        expected_skills=("call_return_matches_activation",),
+        expected_explanation="местом начала вызова <code>${V}</code>",
+        value_patches=RECURSION_VALUES,
+    ),
+    CheckCase(
+        id="call_return_used_value_at_wrong_site",
+        language="python",
+        code=RECURSION_RETURN_ANNOTATED,
+        advance_to=(3, "END", "func_call_structure"),
+        action=(7, "END", "func_call_structure"),
+        value=((3, "END", "func_call_structure"), 0),
+        expected_skills=("call_return_matches_activation",),
+        expected_explanation="уже завершился",
+        value_patches=RECURSION_VALUES,
+    ),
+    CheckCase(
+        id="call_return_value_before_call_start",
+        language="python",
+        code=RECURSION_RETURN_ANNOTATED,
+        action=(7, "END", "func_call_structure"),
+        value=((7, "END", "func_call_structure"), 0),
+        expected_skills=("call_return_matches_activation",),
+        expected_explanation="ещё не выполнено до конца",
+        value_patches=RECURSION_VALUES,
+    ),
+    CheckCase(
+        id="call_return_value_before_body_finished",
+        language="python",
+        code=RECURSION_RETURN_ANNOTATED,
+        advance_to=(2, "first_cond"),
+        action=(7, "END", "func_call_structure"),
+        value=((7, "END", "func_call_structure"), 0),
+        expected_skills=("call_return_matches_activation",),
+        expected_explanation="ещё не выполнено до конца",
+        value_patches=RECURSION_VALUES,
+    ),
+    CheckCase(
+        id="call_return_outer_value_at_same_recursive_site",
+        language="python",
+        code=RECURSION_RETURN_ANNOTATED,
+        advance_to=(4, "next"),
+        action=(3, "END", "func_call_structure"),
+        value=((3, "END", "func_call_structure"), 1),
+        expected_skills=("call_return_matches_activation",),
+        expected_explanation="ещё не выполнено до конца",
         value_patches=RECURSION_VALUES,
     ),
 ]
@@ -1843,6 +1932,125 @@ def test_check_tree(tmp_path: Path, case: CheckCase) -> None:
         reference=reference,
     )
 
+
+def test_premature_call_explanation_names_selected_function_body(tmp_path: Path) -> None:
+    case = CheckCase(
+        id="premature_outer_call_while_inner_returns",
+        language="python",
+        code='''
+def outer(n):
+    return inner(n)  # <! (-, "inner(1)") >
+
+def inner(n):
+    return n
+
+outer(1)  # <! (-, "outer(1)") >
+''',
+        advance_to=(6, "first"),
+        action=(9, "END", "func_call_structure"),
+        expected_skills=("call_return_matches_activation",),
+    )
+    registry = _build_registry(case.code, language=case.language)
+    _advance_partial_trace(tmp_path, registry, case)
+    action = _spec_action(registry, case.action)
+    registry.variables["A"] = action
+    registry.variables["V"] = action.values[0]
+
+    result = _run_check(tmp_path, registry)
+
+    assert result.result is False and not result.exceptions
+    assert "call_return_matches_activation" in _extract_skills(result)
+    body = result.variable_objects["FunctionBody"]
+    body_name = next(
+        entry["value"] for entry in body["metadata"]
+        if entry["name"] == "localizedName" and entry["locCode"] == "RU"
+    )
+    assert result.final_node is not None
+    template = next(
+        str(entry.value) for entry in result.final_node.metadata
+        if entry.name == "explanation" and entry.loc_code == "RU"
+    )
+    assert interpolate(template, {"V": "outer(1)", "FunctionBody": body_name}) == (
+        'Каждый вызов функции выполняет её тело отдельно. Для вызова <code>outer(1)</code> '
+        'тело функции <code class="id">outer</code> на строке 2 ещё не выполнено до конца, '
+        "поэтому этот вызов не может завершиться сейчас."
+    )
+
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        pytest.param(
+            CheckCase(
+                id="branch_body_before_condition_after_function_entry",
+                language="python",
+                code="""
+def f(x):
+    if x > 0:
+        return 1
+    return 0
+
+f(1)
+""",
+                advance_to=(7, "BEGIN", "func_call_structure"),
+                action=(3, "first"),
+                expected_skills=("actions_in_order",),
+            ),
+            "Действия внутри ветвления на строках 2-3 выполняются по порядку. Между началом ветвления "
+            "на строках 2-3 и выбранным действием есть ещё не выполненные действия, поэтому возврат "
+            'из функции <code class="id">f</code> на строке 3 сейчас не выполняется.',
+            id="branch",
+        ),
+        pytest.param(
+            CheckCase(
+                id="second_statement_after_function_entry",
+                language="python",
+                code="""
+def f(a):
+    b = a + 1
+    c = b * 2
+    return c
+
+f(1)
+""",
+                advance_to=(7, "BEGIN", "func_call_structure"),
+                action=(3, "next"),
+                expected_skills=("actions_in_order",),
+            ),
+            'Действия внутри тела функции <code class="id">f</code> на строках 2-4 выполняются по порядку. '
+            'Между началом тела функции <code class="id">f</code> на строках 2-4 и выбранным действием '
+            "есть ещё не выполненные действия, поэтому присваивание "
+            '<code class="id">c: int = b * 2</code> на строке 3 сейчас не выполняется.',
+            id="function_body",
+        ),
+    ],
+)
+def test_action_after_invisible_begin_explains_skipped_actions(
+    tmp_path: Path, case: CheckCase, expected: str
+) -> None:
+    # Предыдущее на уровне конструкции — её невидимое начало: объяснение называет его началом
+    # конструкции и не раскрывает пропущенное действие.
+    registry = _build_registry(case.code, language=case.language)
+    _advance_partial_trace(tmp_path, registry, case)
+    registry.variables["A"] = _spec_action(registry, case.action)
+
+    result = solve_pipeline_reasoning(
+        tmp_path,
+        registry,
+        model_dir=Path("domain"),
+        filename="check.loqi",
+        tree=CHECK_TREE,
+        export_domain=True,
+        json_trace=True,
+        time_limit_seconds=SOLVE_TIME_LIMIT_SECONDS,
+        restore_exported_trace=False,
+    ).result
+
+    assert result.result is False and not result.exceptions
+    assert isinstance(result.trace, dict)
+    tree = collect_explanations_from_trace(ExplanationType.ERROR, result.trace)
+    assert flatten_explanation_texts(tree, loc_code="RU", variables={}) == [expected]
 
 # -- Построение ситуации -------------------------------------------------------
 

@@ -480,7 +480,7 @@ fragment commitCorrectAction() {
             conclude: correct;
         };
         creditCallReturn -> {
-            // Шаг 6 уже сверил выбранное значение с текущим выполнением A.
+            // Ранняя проверка уже сверила экземпляр вызова и место возврата.
             ask (V != obj:NoValue) out false else {
                 conclude: correct [
                     skill = "call_return_matches_activation" ;
@@ -627,8 +627,8 @@ fragment autoPassedRefinement() {
         };
         conclude: error [
             skill = "interruption_exits_constructs" ;
-            RU.explanation = "После ${ForcedBy}[case='р'] оставшиеся действия внутри ${ForcedExit}[case='р'] пропускаются, поэтому ${A} сейчас не выполняется." ;
-            EN.explanation = "After the ${ForcedBy}, the remaining actions inside the ${ForcedExit} are skipped, so the ${A} is not executed now." ;
+            RU.explanation = "После ${ForcedBy}[case='р'] действия внутри ${ForcedExit}[case='р'] пропускаются, поэтому ${A} сейчас не выполняется." ;
+            EN.explanation = "After the ${ForcedBy}, the actions inside the ${ForcedExit} are skipped, so the ${A} is not executed now." ;
         ];
     };
     // Значение условия вывело выполнение из конструкции или выбрало другую ветвь после границы.
@@ -781,7 +781,7 @@ fragment checkLevel(C: ConcreteConstruct) {
         ask (P->hasAction == Dp and isDeferredUnfoldAction(Dp, A)) out false else {
             conclude: error [
                 skill = "passed_action_repeat" ;
-                RU.explanation = "Выполнение ${Dp}[case='р'] уже закончилось, поэтому ${A} сейчас повторно не выполняется." ;
+                RU.explanation = "Выполнение ${Dp}[case='р'] уже закончилось, поэтому ${A} повторно не выполняется в данный момент." ;
                 EN.explanation = "The ${Dp} has already finished, so the ${A} is not executed again now." ;
             ];
         };
@@ -833,19 +833,29 @@ fragment checkLevel(C: ConcreteConstruct) {
             }) out true else {
                 // другая ветвь того же ветвления: её исключило значение условия, а не пропуск
                 ask (branchAlternatives(Dp, Da, C)) out false else {
+                    // Ветвь выбрало последнее вычисленное условие этой конструкции в текущем вызове.
+                    var BranchDeciderAct: TraceAct = findExtreme latest [not $latest=>beforeOf($d)] among TraceAct d {
+                        inCurrentActivation($d, C) and
+                        $d->hasAction->belongsTo == C and
+                        $d=>hasValue() and $d->hasValue.bool_value != OptionalBool:`null`
+                    } out true else {
+                        conclude: error [ exception = true; exceptionName = "NoBranchDecider"; ];
+                    };
+                    var BranchDecider: ConcreteAction = BranchDeciderAct->hasAction;
                     conclude: error [
                         skill = "alternative_single_branch" ;
-                        RU.explanation = "В ${C}[case='п'] выполнение ${Dp}[case='р'] исключает выполнение ${A}[case='р']. Так как выполнение уже перешло к первому из этих действий, выбранное действие сейчас не выполняется." ;
-                        EN.explanation = "In the ${C}, executing the ${Dp} rules out executing the ${A}. Since execution has already moved to the first of these actions, the selected action is not executed now." ;
+                        RU.explanation = "Так как ${BranchDecider} имеет значение ${BranchDeciderAct->hasValue.bool_value}, ${A} не выполняется." ;
+                        EN.explanation = "Because the ${BranchDecider} has the value ${BranchDeciderAct->hasValue.bool_value}, the ${A} is not executed." ;
                     ];
                 };
                 // Пока выполняется вызов, раскрытый до инициировавшей его предыдущей роли, её акта ещё нет:
                 // старое выполнение выбранной роли можно принять за текущее, поэтому проверяем ожидание.
-                ask (Da=>beforeOf(Dp) and (not actAlreadyCurrent(Da, Dp) or awaitsUnfoldedConstruct(Dp, C))) out false else {
+                // Раскрытая конструкция могла уже завершиться, а акт самой роли ещё не записан — это тоже ожидание.
+                ask (Da=>beforeOf(Dp) and (not actAlreadyCurrent(Da, Dp) or awaitsUnfoldedConstruct(Dp, C) or isPendingUnfoldAction(Dp))) out false else {
                     conclude: error [
                         skill = "passed_action_repeat" ;
-                        RU.explanation = "Внутри ${C}[case='р'] не предусмотрено выполнение уже пройденных действий. Так как выбранное действие стоит раньше ${Dp}[case='р'], ${A} сейчас не выполняется." ;
-                        EN.explanation = "Inside the ${C}, actions that have already been passed are not executed again. Since the selected action comes before the ${Dp}, the ${A} is not executed now." ;
+                        RU.explanation = "Выполнение уже дошло до ${Dp}[case='р']. Стоящие раньше действия ${C}[case='р'] повторно не выполняются в данный момент, поэтому ${A} не выполняется." ;
+                        EN.explanation = "Execution has already reached the ${Dp}. The earlier actions of the ${C} are not executed again now, so the ${A} is not executed." ;
                     ];
                 };
                 ask (Da=>afterOf(Dp)) out false else {
@@ -880,8 +890,8 @@ fragment checkLevel(C: ConcreteConstruct) {
                 };
                 conclude: error [
                     skill = "actions_in_order" ;
-                    RU.explanation = "В ${C}[case='п'] после ${Dp}[case='р'] выполнение ${A}[case='р'] сейчас невозможно." ;
-                    EN.explanation = "In the ${C}, the ${A} cannot be executed after the ${Dp} now." ;
+                    RU.explanation = "В ${C}[case='п'] после ${Dp}[case='р'] не предусмотрен переход к выбранному действию, поэтому ${A} сейчас не выполняется." ;
+                    EN.explanation = "In the ${C}, there is no transition from the ${Dp} to the selected action, so the ${A} is not executed now." ;
                 ];
             };
 
@@ -944,8 +954,8 @@ fragment checkLevel(C: ConcreteConstruct) {
                 };
                 conclude: error [
                     skill = "interruption_exits_constructs" ;
-                    RU.explanation = "После ${LevelInterrupter}[case='р'] оставшиеся действия в покидаемых конструкциях пропускаются, поэтому ${A} сейчас не выполняется." ;
-                    EN.explanation = "After the ${LevelInterrupter}, the remaining actions in the constructs being exited are skipped, so the ${A} is not executed now." ;
+                    RU.explanation = "После ${LevelInterrupter}[case='р'] оставшиеся действия пропускаются, поэтому ${A} сейчас не выполняется." ;
+                    EN.explanation = "After the ${LevelInterrupter}, the remaining actions are skipped, so the ${A} is not executed now." ;
                 ];
             };
 
@@ -973,10 +983,13 @@ fragment checkLevel(C: ConcreteConstruct) {
             };
             // Засчитываем умение, определившее переход: прерывание, значение условия или порядок.
             ask (S.interruption_mode != InterruptionType:none) out false else {
+                var CorrectInterrupter: ConcreteAction = lastInterrupterAction() out true else {
+                    conclude: error [ exception = true; exceptionName = "NoInterrupterAction"; ];
+                };
                 conclude: correct [
                     skill = "interruption_exits_constructs" ;
-                    RU.explanation = "Выполнение ${A}[case='р'] возможно сейчас, так как после прерывания оставшиеся действия в покидаемых конструкциях пропускаются." ;
-                    EN.explanation = "After an interruption, the remaining actions in the constructs being exited are skipped, so the ${A} is executed now." ;
+                    RU.explanation = "Выполнение ${A}[case='р'] возможно сейчас, так как после ${CorrectInterrupter}[case='р'] оставшиеся действия пропускаются." ;
+                    EN.explanation = "After the ${CorrectInterrupter}, the remaining actions are skipped, so the ${A} is executed now." ;
                 ];
             };
             ask (hasConditionValue(Dp) and forAny TransitionSpec t {
@@ -992,10 +1005,18 @@ fragment checkLevel(C: ConcreteConstruct) {
                     EN.explanation = "The condition's value determines how execution continues. The current value of the ${Dp} selects the chosen continuation." ;
                 ];
             };
+            // Перед выбранным действием только невидимое студенту начало конструкции: оно первое.
+            ask (Dp->derivedFrom.role == "BEGIN" and not Dp->derivedFrom.is_opaque) out false else {
+                conclude: correct [
+                    skill = "actions_in_order" ;
+                    RU.explanation = "Выполнение ${A}[case='р'] возможно сейчас, так как это первое действие в ${C}[case='п']." ;
+                    EN.explanation = "The ${A} can be executed now because it is the first action in the ${C}." ;
+                ];
+            };
             conclude: correct [
                 skill = "actions_in_order" ;
-                RU.explanation = "Выполнение ${A}[case='р'] возможно сейчас, так как действия внутри ${C}[case='р'] выполняются по порядку. Выбранное действие этот порядок соблюдает." ;
-                EN.explanation = "Actions inside the ${C} are executed in order. The selected action follows this order." ;
+                RU.explanation = "Выполнение ${A}[case='р'] возможно сейчас, так как в ${C}[case='п'] за ${Dp}[case='т'] по порядку следует именно это действие." ;
+                EN.explanation = "The ${A} can be executed now because in the ${C} it is the action that comes next after the ${Dp}." ;
             ];
         };
         dpConstructFinished -> {
@@ -1042,8 +1063,8 @@ fragment checkLevel(C: ConcreteConstruct) {
                         true -> {
                             conclude: correct [
                                 skill = "inner_construct_finished_before_next" ;
-                                RU.explanation = "Выполнение ${A}[case='р'] возможно сейчас, так как перед продолжением должна завершиться вложенная конструкция. Выполнение ${Dcc}[case='р'] уже закончилось." ;
-                                EN.explanation = "The nested construct must finish before execution can continue. The ${Dcc} has already finished." ;
+                                RU.explanation = "Выполнение ${A}[case='р'] возможно сейчас, так как выполнение ${Dcc}[case='р'] уже закончилось." ;
+                                EN.explanation = "The ${Dcc} has already finished, so the ${A} can be executed now." ;
                             ];
                         }
                         false -> {
@@ -1360,15 +1381,59 @@ tpg CtrlFlow_check(S: TraceState, P: TraceAct, A: ConcreteAction, V: SemanticVal
         ];
     };
     `fragment`:checkProcedureBinding() out null;
-    // Выбранный экземпляр вызова должен относиться к выбранному месту возврата.
-    ask (
-        V != obj:NoValue and A=>hasValue() and
-        not (V == A->hasValue or V=>afterOf(A->hasValue))
-    ) out false else {
+    // Сначала проверяем экземпляр вызова независимо от выбранного места A.
+    ask (V != obj:NoValue and V.used) out false else {
         conclude: error [
             skill = "call_return_matches_activation" ;
-            RU.explanation = "Завершение вызова возвращает выполнение в то место, откуда он был начат. Выбранный вызов ${V} не относится к этому месту вызова, поэтому ${A} сейчас не выполняется." ;
-            EN.explanation = "Completing a call returns execution to the place where it started. The selected call ${V} does not belong to this call site, so the ${A} is not executed now." ;
+            RU.explanation = "Вызов <code>${V}</code> уже завершился, поэтому завершить его повторно нельзя." ;
+            EN.explanation = "The call <code>${V}</code> has already finished, so it cannot finish again." ;
+        ];
+    };
+    // После закрытия кадра P — акт func в вызывающем кадре; его END ещё ожидает выбора.
+    ask (
+        V == obj:NoValue or (
+            P->hasAction->derivedFrom.role == "func" and frameClosed(P) and
+            forAny ConcreteAction returnEnd {
+                $returnEnd->belongsTo == P->hasAction->belongsTo and
+                $returnEnd->derivedFrom.role == "END" and
+                $returnEnd=>hasValue() and V == findUnusedValue($returnEnd)
+            }
+        )
+    ) out true else {
+        var SelectedCall: ConcreteAction = find ConcreteAction call {
+            $call->derivedFrom.role == "func" and
+            forAny ConcreteAction callEnd {
+                $callEnd->belongsTo == $call->belongsTo and
+                $callEnd->derivedFrom.role == "END" and
+                $callEnd=>hasValue() and
+                (V == $callEnd->hasValue or V=>afterOf($callEnd->hasValue))
+            }
+        } out true else {
+            conclude: error [ exception = true; exceptionName = "NoSelectedCall"; ];
+        };
+        var FunctionBody: ConcreteAction = find ConcreteAction body {
+            $body->derivedFrom.role == "func_body" and
+            $body->belongsTo.ast_id == SelectedCall.ast_id
+        } out true else {
+            conclude: error [ exception = true; exceptionName = "NoSelectedFunctionBody"; ];
+        };
+        conclude: error [
+            skill = "call_return_matches_activation" ;
+            RU.explanation = "Каждый вызов функции выполняет её тело отдельно. Для вызова <code>${V}</code> ${FunctionBody} ещё не выполнено до конца, поэтому этот вызов не может завершиться сейчас." ;
+            EN.explanation = "Each function call executes its body separately. For the call <code>${V}</code>, the ${FunctionBody} has not been executed to the end yet, so this call cannot finish." ;
+        ];
+    };
+    // Только готовый к завершению экземпляр сверяем с выбранным местом возврата.
+    ask (
+        V == obj:NoValue or (
+            A->derivedFrom.role == "END" and
+            A->belongsTo == P->hasAction->belongsTo
+        )
+    ) out true else {
+        conclude: error [
+            skill = "call_return_matches_activation" ;
+            RU.explanation = "Действие ${A}[case='р'] не может быть выполнено, поскольку оно не является местом начала вызова <code>${V}</code>." ;
+            EN.explanation = "The action ${A} cannot be executed because it does not correspond to the place where the call <code>${V}</code> started." ;
         ];
     };
 
@@ -1489,8 +1554,8 @@ tpg CtrlFlow_check(S: TraceState, P: TraceAct, A: ConcreteAction, V: SemanticVal
         };
         conclude: error [
             skill = "interruption_exits_constructs" ;
-            RU.explanation = "После ${Interrupter}[case='р'] оставшиеся действия в покидаемых конструкциях пропускаются, поэтому ${A} сейчас не выполняется." ;
-            EN.explanation = "After the ${Interrupter}, the remaining actions in the constructs being exited are skipped, so the ${A} is not executed now." ;
+            RU.explanation = "После ${Interrupter}[case='р'] оставшиеся действия пропускаются, поэтому ${A} сейчас не выполняется." ;
+            EN.explanation = "After the ${Interrupter}, the remaining actions are skipped, so the ${A} is not executed now." ;
         ];
     };
 
@@ -1509,31 +1574,6 @@ tpg CtrlFlow_check(S: TraceState, P: TraceAct, A: ConcreteAction, V: SemanticVal
             `fragment`:checkLevel(C);
         };
         correct -> {
-            // Шаг 6: значение, выбранное вместе с действием (вызов, из которого возвращается
-            // студент), должно быть значением текущего выполнения A. Без выбора V = NoValue.
-            ask (
-                V != obj:NoValue and A=>hasValue() and V != findUnusedValue(A)
-            ) out false else {
-                // Объяснение — почему выбранный вызов не подходит, без подсказки верного.
-                // Значения END расходуются в порядке выхода: used — вызов уже завершился,
-                // иначе он ещё ждёт вызовы, начатые внутри него.
-                ask (V.used) {
-                    true -> {
-                        conclude: error [
-                            skill = "call_return_matches_activation" ;
-                            RU.explanation = "Вызов ${V} уже завершился, вернуться из него ещё раз нельзя." ;
-                            EN.explanation = "The call ${V} has already finished, so it cannot be returned from again." ;
-                        ];
-                    }
-                    false -> {
-                        conclude: error [
-                            skill = "call_return_matches_activation" ;
-                            RU.explanation = "Вызов ${V} ещё не может завершиться: сначала завершаются вызовы, начатые внутри него." ;
-                            EN.explanation = "The call ${V} cannot finish yet: the calls started inside it finish first." ;
-                        ];
-                    }
-                };
-            };
             // Шаг 7: все уровни пройдены — засчитать выбранное действие.
             `fragment`:commitCorrectAction();
         };

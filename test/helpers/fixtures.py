@@ -3,10 +3,31 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from src.helpers.tpg import reasoning
+from src.tpg_domain import ReasoningResult
+
 LOG_FORMAT = "%(asctime)s %(levelname)s [%(name)s] %(message)s"
+# Лимит одного вызова reasoner-а в тестах, если тест не задал свой.
+REASONER_TIME_LIMIT_SECONDS = 90
+
+
+@pytest.fixture(autouse=True, scope="session")
+def limit_reasoning_time() -> Iterator[None]:
+    """Не даёт тестам зависнуть: при превышении лимита вызов бросает ReasoningCallError."""
+    solve = reasoning.solve_reasoning
+
+    def solve_with_limit(*args: Any, **kwargs: Any) -> ReasoningResult:
+        if kwargs.get("time_limit_seconds") is None:
+            kwargs["time_limit_seconds"] = REASONER_TIME_LIMIT_SECONDS
+        return solve(*args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(reasoning, "solve_reasoning", solve_with_limit)
+        yield
 
 
 @pytest.fixture(autouse=True)

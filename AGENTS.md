@@ -33,6 +33,8 @@ Check the rendered text with actual names and case modifiers, and keep RU/EN mea
 
 Use `uv` for project commands.
 
+In pytest every reasoner call without its own `time_limit_seconds` gets a 90 s limit (`test/helpers/fixtures.py`); exceeding it raises `ReasoningCallError`. The limit covers only the reasoner's solving, not Python-side work or model loading.
+
 Use pytest for routine validation. Run the playground e2e check only when the user explicitly asks for it, and only on the dataset or input files they specified. Do not substitute another dataset or expand the requested dataset. If the requested dataset is unclear, clarify it before running e2e.
 
 When checking existing TPG behavior on a snippet outside the test cases, analyze the scenario and add a self-contained case to the relevant tests using inline code or an existing fixture. Do not create a snippet file just to run tests or make tests depend on a path to the example file.

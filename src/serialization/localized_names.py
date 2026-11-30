@@ -404,7 +404,7 @@ def localized_name_entries(
         and parts.ast_id is not None
     ):
         path = ctx.code.ast.get_path(parts.ast_id)
-        # Сам узел тоже: у действия func вызова узел — это определение функции.
+        # Сам узел тоже: у конструкта определения функции узел — само определение.
         definition = (
             path.find_first(lambda node: node.instanceof("function_definition"))
             if path is not None

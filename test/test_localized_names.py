@@ -409,16 +409,16 @@ def test_function_body_block_is_named_as_function_body(trace_loqi: str) -> None:
     assert begin["RU.localizedName"] == f"начало тела функции {_ID % 'foo'} на строке 2"
 
 
-def test_call_func_action_is_named_as_function_body(trace_loqi: str) -> None:
-    # Узел AST действия func — определение функции, но называется оно выполняемым телом.
+def test_call_func_action_is_named_as_call(trace_loqi: str) -> None:
+    # Узел AST действия func — сам вызов: определение для него выбирает TPG по сигнатурам.
     match = re.search(r"^obj (func_call_structure_action_func_ast\d+\w*) :", trace_loqi, re.MULTILINE)
     assert match is not None
     metadata = _object_metadata(trace_loqi, match[1])
 
     assert metadata == {
-        "EN.localizedName": f"function body {_ID % 'foo'} on lines 1-2",
-        "RU.localizedName": f"тело функции {_ID % 'foo'} на строках 1-2",
-        "pronoun": "it",
+        "EN.localizedName": f"function call {_ID % 'foo(i)'} on line 6",
+        "RU.localizedName": f"вызов функции {_ID % 'foo(i)'} на строке 6",
+        "pronoun": "he",
     }
 
 

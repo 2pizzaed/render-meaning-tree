@@ -1400,27 +1400,11 @@ tpg CtrlFlow_check(S: TraceState, P: TraceAct, A: ConcreteAction, V: SemanticVal
             }
         )
     ) out true else {
-        var SelectedCall: ConcreteAction = find ConcreteAction call {
-            $call->derivedFrom.role == "func" and
-            forAny ConcreteAction callEnd {
-                $callEnd->belongsTo == $call->belongsTo and
-                $callEnd->derivedFrom.role == "END" and
-                $callEnd=>hasValue() and
-                (V == $callEnd->hasValue or V=>afterOf($callEnd->hasValue))
-            }
-        } out true else {
-            conclude: error [ exception = true; exceptionName = "NoSelectedCall"; ];
-        };
-        var FunctionBody: ConcreteAction = find ConcreteAction body {
-            $body->derivedFrom.role == "func_body" and
-            $body->belongsTo.ast_id == SelectedCall.ast_id
-        } out true else {
-            conclude: error [ exception = true; exceptionName = "NoSelectedFunctionBody"; ];
-        };
+        // Тело не называем: какое определение выполнит вызов, выбирается по сигнатурам при входе.
         conclude: error [
             skill = "call_return_matches_activation" ;
-            RU.explanation = "Каждый вызов функции выполняет её тело отдельно. Для вызова <code>${V}</code> ${FunctionBody} ещё не выполнено до конца, поэтому этот вызов не может завершиться сейчас." ;
-            EN.explanation = "Each function call executes its body separately. For the call <code>${V}</code>, the ${FunctionBody} has not been executed to the end yet, so this call cannot finish." ;
+            RU.explanation = "Каждый вызов функции выполняет её тело отдельно. Для вызова <code>${V}</code> тело функции ещё не выполнено до конца, поэтому этот вызов не может завершиться сейчас." ;
+            EN.explanation = "Each function call executes its body separately. For the call <code>${V}</code>, the function body has not been executed to the end yet, so this call cannot finish." ;
         ];
     };
     // Только готовый к завершению экземпляр сверяем с выбранным местом возврата.

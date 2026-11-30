@@ -1933,7 +1933,8 @@ def test_check_tree(tmp_path: Path, case: CheckCase) -> None:
     )
 
 
-def test_premature_call_explanation_names_selected_function_body(tmp_path: Path) -> None:
+def test_premature_call_explanation_names_selected_call(tmp_path: Path) -> None:
+    # Тело не называется: определение для вызова выбирается по сигнатурам при входе.
     case = CheckCase(
         id="premature_outer_call_while_inner_returns",
         language="python",
@@ -1960,19 +1961,14 @@ outer(1)  # <! (-, "outer(1)") >
 
     assert result.result is False and not result.exceptions
     assert "call_return_matches_activation" in _extract_skills(result)
-    body = result.variable_objects["FunctionBody"]
-    body_name = next(
-        entry["value"] for entry in body["metadata"]
-        if entry["name"] == "localizedName" and entry["locCode"] == "RU"
-    )
     assert result.final_node is not None
     template = next(
         str(entry.value) for entry in result.final_node.metadata
         if entry.name == "explanation" and entry.loc_code == "RU"
     )
-    assert interpolate(template, {"V": "outer(1)", "FunctionBody": body_name}) == (
-        'Каждый вызов функции выполняет её тело отдельно. Для вызова <code>outer(1)</code> '
-        'тело функции <code class="id">outer</code> на строке 2 ещё не выполнено до конца, '
+    assert interpolate(template, {"V": "outer(1)"}) == (
+        "Каждый вызов функции выполняет её тело отдельно. Для вызова <code>outer(1)</code> "
+        "тело функции ещё не выполнено до конца, "
         "поэтому этот вызов не может завершиться сейчас."
     )
 

@@ -30,12 +30,7 @@ def call_graph(registry: SituationRegistry) -> list[CallSite]:
     for actual in signatures:
         if actual.call is None:
             continue
-        owners = [actual.owner]
-        for owner in owners:
-            if owner is not None:
-                owners.extend(
-                    parent for parent in owner.parents if parent not in owners
-                )
+        owners = actual.owner.with_ancestors() if actual.owner is not None else [None]
         for formal in signatures:
             body = formal.procedure_body
             if body is None or formal.name != actual.name or formal.owner not in owners:

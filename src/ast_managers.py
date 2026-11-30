@@ -671,6 +671,28 @@ class CodeManager:
             name = name.get("member")
         return self._scope_node_name(name)
 
+    def type_ancestor_names(self, type_node: Node) -> set[str]:
+        """Имена типа и всех его предков по объявлениям классов фрагмента."""
+        names = {ast_type_name(type_node)}
+        pending = list(names)
+        for name in pending:
+            for node in self.nodes_cache.values():
+                declared = node.get("type_node")
+                parents = node.get("parents")
+                if (
+                    not isinstance(declared, dict)
+                    or ast_type_name(cast(Node, declared)) != name
+                    or not isinstance(parents, list)
+                ):
+                    continue
+                for parent in parents:
+                    if isinstance(parent, dict) and (
+                        parent_name := ast_type_name(cast(Node, parent))
+                    ) not in names:
+                        names.add(parent_name)
+                        pending.append(parent_name)
+        return names
+
     def call_owner_type(self, call_id: int) -> Node | None:
         """Получить статический тип явного либо неявного получателя вызова."""
         call = self.get_node_by_id(call_id)

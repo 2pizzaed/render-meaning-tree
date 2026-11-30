@@ -271,7 +271,11 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
         return self.code.ast.instanceof(ast_id, node_type)
 
     def _calls_program_procedure(self, call_id: int) -> bool:
-        """Отобрать вызовы локальных процедур, не выбирая исполняемое определение."""
+        """Вызов процедуры с телом во фрагменте, без выбора исполняемого определения.
+
+        Подходит одноимённое определение вне классов (для вызова функции) или в классе
+        получателя и его предках. Какое из них выполнится, выбирает TPG по сигнатурам.
+        """
         call = self.code.get_node_by_id(call_id)
         if call is None or call["type"] not in {"function_call", "method_call"}:
             return False
@@ -294,28 +298,18 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
             for declaration in definitions
         ):
             return False
-        owner = self.code.call_owner_type(call_id)
-        owners = {ast_type_name(owner)} if owner is not None else set()
-        pending = list(owners)
-        for owner_name in pending:
-            for node in self.code.nodes_cache.values():
-                type_node = node.get("type_node")
-                if not isinstance(type_node, dict) or ast_type_name(cast(Node, type_node)) != owner_name:
-                    continue
-                parents = node.get("parents", [])
-                if isinstance(parents, list):
-                    for parent in parents:
-                        if isinstance(parent, dict) and (parent_name := ast_type_name(cast(Node, parent))) not in owners:
-                            owners.add(parent_name)
-                            pending.append(parent_name)
+        receiver = self.code.call_owner_type(call_id)
+        owners = self.code.type_ancestor_names(receiver) if receiver is not None else set()
         for declaration in definitions:
             if self.code.procedure_name(declaration) != name:
                 continue
             declared_owner = self.code.procedure_owner_type(declaration)
-            if declared_owner is None:
-                if call["type"] == "function_call":
-                    return True
-            elif ast_type_name(declared_owner) in owners:
+            if (
+                declared_owner is None
+                and call["type"] == "function_call"
+                or declared_owner is not None
+                and ast_type_name(declared_owner) in owners
+            ):
                 return True
         return False
 

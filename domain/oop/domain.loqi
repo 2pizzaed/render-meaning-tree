@@ -148,6 +148,68 @@ enum ValueCategory {
 
 // -------- Правила предметной области --------
 
+enum StructureType {
+	statement [
+		RU.localizedName = "оператор" ;
+		EN.localizedName = "statement" ;
+	],
+	program [
+		RU.localizedName = "программа" ;
+		EN.localizedName = "program" ;
+	],
+	block [
+		RU.localizedName = "блок кода" ;
+		EN.localizedName = "code block" ;
+	],
+	case_block [
+		RU.localizedName = "тело ветки выбора" ;
+		EN.localizedName = "case body" ;
+	],
+	alternative [
+		RU.localizedName = "ветвление" ;
+		EN.localizedName = "alternative" ;
+	],
+	loop [
+		RU.localizedName = "цикл" ;
+		EN.localizedName = "loop" ;
+	],
+	try_catch [
+		RU.localizedName = "обработка исключений" ;
+		EN.localizedName = "exception handling" ;
+	],
+	call [
+		RU.localizedName = "вызов функции" ;
+		EN.localizedName = "function call" ;
+	],
+	function [
+		RU.localizedName = "функция" ;
+		EN.localizedName = "function" ;
+	],
+	method [
+		RU.localizedName = "метод" ;
+		EN.localizedName = "method" ;
+	],
+	static_method [
+		RU.localizedName = "статический метод" ;
+		EN.localizedName = "static method" ;
+	],
+	constructor [
+		RU.localizedName = "конструктор" ;
+		EN.localizedName = "constructor" ;
+	],
+	destructor [
+		RU.localizedName = "деструктор" ;
+		EN.localizedName = "destructor" ;
+	],
+	throw [
+		RU.localizedName = "выброс исключения" ;
+		EN.localizedName = "throw" ;
+	],
+} [
+	RU.localizedName = "тип структуры" ;
+	EN.localizedName = "structure type" ;
+]
+
 class AbstractSpec {
     // класс спецификаций (т.е. правил предметной области, задействованных при решении)
 } [
@@ -183,10 +245,18 @@ class Effect {
 class ActionSpec : AbstractSpec {
 	obj prop role: string ;
 	obj prop generalization: string ; // по факту не должно использоваться - автоматическое разворачивание
-	obj prop kind: string ;
 	obj prop is_opaque: bool ;
 	// false: конкретные действия этой роли можно выполнять в любом порядке; цепочка остаётся порядком подсказки
 	obj prop strict_order: bool ;
+
+	// -------- вид действия (kind в constructs.yml) --------
+	obj prop inline: bool ; // однострочное действие
+	obj prop compound: bool ; // раскрывается во вложенную конструкцию
+	obj prop optional: bool ; // может отсутствовать в коде
+	obj prop annotated: bool ; // цепочку значений можно задать разметкой <! … >
+	obj prop condition: bool ; // логическое значение выбирает дальнейший ход выполнения
+	obj prop typed: bool ; // значение - тип (например, исключения), выбирает дальнейший ход выполнения
+	obj prop implicit: bool ; // не записано в коде, выполняется неявно
 
 	rel belongsTo(ConstructSpec) : {* -> 1} ;
 	rel hasEffects(Effect) : {* -> 1} ; // нужен только для отслеживания завершения прерываний (но в переходы также встраивается, поэтому применяется только в прерываниях!!)
@@ -225,9 +295,16 @@ class TransitionSpec : AbstractSpec {
 
 class ConstructSpec : AbstractSpec {
 	obj prop name: string ;
-	obj prop kind: string ;
 	// конструкт раскрывается ДО породившего его действия: это действие попадает в трассу после END конструкта
 	obj prop preorder: bool ;
+
+	// -------- вид конструкции (kind в constructs.yml) --------
+	obj prop structure_type: StructureType ;
+	obj prop procedure: bool ; // определение процедуры: функции, метода, конструктора или деструктора
+	obj prop inline: bool ; // однострочная конструкция
+	obj prop compound: bool ; // содержит действия, раскрывающиеся во вложенные конструкции
+	obj prop typed: bool ; // значение - тип (например, исключения), выбирает дальнейший ход выполнения
+	obj prop implicit: bool ; // не записана в коде, выполняется неявно
 
 	rel hasActions(ActionSpec) : {1 -> *} ;
 	rel hasTransitions(TransitionSpec) : {1 -> *};
@@ -242,6 +319,8 @@ class ConstructSpec : AbstractSpec {
 class ASTEntity {
     obj prop ast_id: int ;
     obj prop ast_type: string;
+	obj prop ast_line: int ;
+	obj prop ast_line_end: int ;
 
     rel hasValue(SemanticValue) ;
 } [
@@ -303,6 +382,7 @@ class CallSignature {
 ]
 
 class SemanticValue {
+    // null - значение без логического смысла (например, аннотация вызова для трассы): в рассуждении не участвует
     obj prop bool_value: OptionalBool ;
 	obj prop used: bool ;
 

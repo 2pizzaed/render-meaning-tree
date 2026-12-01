@@ -6,7 +6,9 @@ from src.ast_managers import ASTNodeManager, CodeManager
 from src.generator.registry import SituationRegistry
 from src.model.rules import (
     ActionDeclaration,
+    ActionKind,
     ConstructDeclaration,
+    ConstructKind,
     TransitionDeclaration,
 )
 from src.model.situation import Action, Construct, SemanticValue, TraceAct
@@ -51,14 +53,14 @@ class TraceBuilder:
         ast_id: int,
         *,
         name: str = "block_structure",
-        kind: str = "compound.sequence",
+        kind: str = "block.compound",
         parent: Construct | None = None,
         preorder: bool = False,
     ) -> Construct:
         node = self.ast.get(ast_id)
         if node is None:
             raise ValueError(f"No AST node {ast_id}")
-        rule = ConstructDeclaration(name, kind, node["type"], preorder=preorder)
+        rule = ConstructDeclaration(name, ConstructKind.parse(kind), node["type"], preorder=preorder)
         construct = Construct(parent, ast_id, rule, self.registry)
         self.registry.add(construct)
         return construct
@@ -72,7 +74,7 @@ class TraceBuilder:
         kind: str = "inline",
         opaque: bool = True,
     ) -> Action:
-        rule = ActionDeclaration(role, kind, opaque=opaque)
+        rule = ActionDeclaration(role, ActionKind.parse(kind), opaque=opaque)
         rule.parent = parent.rule
         parent.rule.actions.append(rule)
         action = Action(ast_id, [], rule, parent, self.registry)

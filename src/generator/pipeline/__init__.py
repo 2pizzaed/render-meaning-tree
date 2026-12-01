@@ -45,9 +45,11 @@ from src.generator.value_plan import (
 from src.generator.value_plan import plan_values as build_value_plan
 from src.json_search import JSONPath
 from src.model.rules import (
+    SEQUENCE_STRUCTURES,
     ActionDeclaration,
     ConstructDeclaration,
     EffectDeclaration,
+    StructureType,
     TransitionDeclaration,
     load_construct_declarations,
     locate_construct_declaration_by_ast_node,
@@ -147,12 +149,12 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
 
         for construct in self.registry.rules:
             for action in construct.actions:
-                if "compound" in action.kind_classes:
+                if action.kind.compound:
                     action.opaque = False
-                if (
-                    "block" in construct.kind_classes
-                    and action.role in {"BEGIN", "END"}
-                ):
+                if construct.kind.structure is StructureType.BLOCK and action.role in {
+                    "BEGIN",
+                    "END",
+                }:
                     action.opaque = True
 
     def _build_construct(self, ast_id: int, node: Node) -> Construct | None:
@@ -174,7 +176,7 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
         if not construct_decl.should_build_construct:
             # конструкты для этих AST структур либо атомарные actions, либо не нужны рассуждателю
             return
-        if "call" in construct_decl.kind_classes and not self._calls_program_procedure(ast_id):
+        if construct_decl.kind.structure is StructureType.CALL and not self._calls_program_procedure(ast_id):
             return
         # Подвыражение с вызовами внутри оператора или условия выполняется через content
         # самого внешнего inline.compound: свой конструкт продублировал бы его действия.
@@ -329,7 +331,7 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
             )
             return inline_call_node if inline_call_node is not None else (None, None)
 
-        if "call" in construct.rule.kind_classes and action_decl.role == "func":
+        if construct.rule.kind.structure is StructureType.CALL and action_decl.role == "func":
             # Это место вызова. Определение выбирает TPG по сигнатурам.
             return construct.ast_node, None
         raise ValueError(
@@ -537,11 +539,12 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
             call_matcher=self._calls_program_procedure,
             parent_type_lookup=self.code.ast.parent_type_of,
         )
-        if matched_rule is None or "noop" not in matched_rule.kind_classes:
+        if matched_rule is None:
             return False
-        if "procedure" in matched_rule.kind_classes:
-            return "sequence" in construct.rule.kind_classes
-        return True
+        # Определение процедуры - не шаг последовательности операторов.
+        if matched_rule.kind.procedure:
+            return construct.rule.kind.structure in SEQUENCE_STRUCTURES
+        return matched_rule.kind.noop
 
     def _promote_procedural_entry_body_to_root(self) -> None:
         entry_points = self.code.ast.find_paths_by_type("program_entry_point")
@@ -777,7 +780,7 @@ def _transition_absent_roles(transition: TransitionDeclaration) -> tuple[str, ..
 
 
 def _is_inline_compound(rule: ConstructDeclaration) -> bool:
-    return {"inline", "compound"}.issubset(rule.kind_classes)
+    return rule.kind.inline and rule.kind.compound
 
 
 def _has_assumed_value(action_decl: ActionDeclaration) -> bool:
@@ -785,7 +788,7 @@ def _has_assumed_value(action_decl: ActionDeclaration) -> bool:
 
 
 def _is_optional_action(action_decl: ActionDeclaration) -> bool:
-    return action_decl.is_optional
+    return action_decl.kind.optional
 
 
 def _assumed_value(action_decl: ActionDeclaration) -> bool | None:

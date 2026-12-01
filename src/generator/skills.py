@@ -15,7 +15,7 @@ from src.generator.helpers.trace_features import (
 )
 from src.generator.registry import SituationRegistry
 from src.helpers.bitflags import bit
-from src.model.rules import EffectDeclaration, InterruptionType
+from src.model.rules import EffectDeclaration, InterruptionType, StructureType
 from src.model.situation import CallSignature, SemanticValue, TraceAct
 
 # Идентификаторы skill из domain/main.tpg в порядке первого появления.
@@ -143,7 +143,7 @@ def has_construct_entered_before_inner(
     return any(
         act.action.rule.role == "BEGIN"
         and act.action.is_opaque
-        and "program" not in act.action.parent.rule.kind_classes
+        and act.action.parent.rule.kind.structure is not StructureType.PROGRAM
         and ast.exists(act.action.parent.ast_id)
         for act in trace
     )
@@ -226,7 +226,7 @@ def has_alternative_single_branch(
 ) -> bool:
     """A branch of an alternative was selected (5.2.2.2)."""
     return any(
-        "alternative" in act.action.parent.rule.kind_classes
+        act.action.parent.rule.kind.structure is StructureType.ALTERNATIVE
         and (
             act.action.rule.generalization == "branch"
             or act.action.rule.role in {"if_branch", "else_branch"}
@@ -241,13 +241,13 @@ def has_alternative_conditions_in_order(
 ) -> bool:
     """At least two distinct conditions were checked in one activation (5.2.2.3)."""
     return any(
-        "alternative" in run.construct.rule.kind_classes
+        run.construct.rule.kind.structure is StructureType.ALTERNATIVE
         and ast.exists(run.construct.ast_id)
         and len(
             {
                 act.action.ast_id
                 for act in run.acts
-                if "condition" in act.action.rule.kind_classes
+                if act.action.rule.kind.condition
             }
         )
         > 1
@@ -347,7 +347,7 @@ def _call_bindings(
         registry = act.situation
         if (
             act.action.rule.role != "BEGIN"
-            or "procedure" not in procedure.rule.kind_classes
+            or not procedure.rule.kind.procedure
             or not ast.exists(procedure.ast_id)
             or source is None
             or not isinstance(registry, SituationRegistry)
@@ -449,7 +449,7 @@ def is_everything_evaluated(ast: ASTNodeManager, trace: Sequence[TraceAct]) -> b
     """Program-completion marker (step 2a), deliberately excluded from skills."""
     return bool(trace) and (
         trace[-1].action.rule.role == "END"
-        and trace[-1].action.parent.rule.name == "global_statements_structure"
+        and trace[-1].action.parent.rule.kind.structure is StructureType.PROGRAM
         and ast.exists(trace[-1].action.parent.ast_id)
     )
 

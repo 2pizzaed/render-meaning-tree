@@ -70,7 +70,7 @@ def test_inactive_bodies_do_not_contribute_concepts() -> None:
         ast_node(1, "program_entry_point", body=[alternative, uncalled])
     )
     program = builder.construct(1, name="global_statements_structure")
-    branch = builder.construct(2, kind="compound.alternative", parent=program)
+    branch = builder.construct(2, kind="alternative.compound", parent=program)
     builder.act(program.begin_action())
     builder.act(branch.begin_action())
     builder.act(builder.action(3, branch, role="first_cond", kind="inline.condition"))
@@ -131,7 +131,7 @@ def test_concepts_require_trace_evidence(concept: str, node_type: str) -> None:
         ast_node(1, "program_entry_point", body=[ast_node(2, node_type)])
     )
     root = builder.construct(
-        1, name="global_statements_structure", kind="compound.sequence.program"
+        1, name="global_statements_structure", kind="program.compound"
     )
     builder.act(root.begin_action())
     predicate = CONCEPT_PREDICATES[concept]
@@ -204,7 +204,7 @@ def test_only_entered_else_and_checked_elseif_are_detected() -> None:
     )
     builder = TraceBuilder(ast_node(1, "program_entry_point", body=[alternative]))
     root = builder.construct(1)
-    branch = builder.construct(2, kind="compound.alternative", parent=root)
+    branch = builder.construct(2, kind="alternative.compound", parent=root)
     builder.act(branch.begin_action())
     builder.act(builder.action(4, branch, role="first_cond", kind="inline.condition"))
     assert collect_concepts(builder.ast, builder.trace) == {"if"}
@@ -269,7 +269,7 @@ def test_plain_actions_exercise_repeat_and_order_without_mutating_values() -> No
         )
     )
     root = builder.construct(
-        1, name="global_statements_structure", kind="compound.sequence.program"
+        1, name="global_statements_structure", kind="program.compound"
     )
     builder.act(root.begin_action())
     action = builder.action(2, root)
@@ -293,7 +293,7 @@ def test_condition_skill_requires_a_used_transition_not_unused_values() -> None:
     builder = TraceBuilder(
         ast_node(1, "while_loop", condition=ast_node(2, "identifier"))
     )
-    loop = builder.construct(1, kind="compound.loop")
+    loop = builder.construct(1, kind="loop.compound")
     builder.act(loop.begin_action())
     condition = builder.action(2, loop, role="cond", kind="inline.condition")
     condition.values = [SemanticValue(False)]
@@ -318,7 +318,7 @@ def test_loop_iteration_requires_entering_the_body() -> None:
     builder = TraceBuilder(
         ast_node(1, "while_loop", body=ast_node(2, "compound_statement", statements=[]))
     )
-    loop = builder.construct(1, kind="compound.loop")
+    loop = builder.construct(1, kind="loop.compound")
     builder.act(loop.begin_action())
     assert collect_concepts(builder.ast, builder.trace) == {"while_loop"}
     builder.act(builder.action(2, loop, role="body", kind="compound"))
@@ -345,7 +345,7 @@ def test_repeated_calls_are_distinct_from_recursion(recursive: bool) -> None:
     )
     root = builder.construct(1)
     function = builder.construct(
-        2, name="func_def_structure", kind="compound.procedure.noop", parent=root
+        2, name="func_def_structure", kind="function.compound", parent=root
     )
     builder.act(function.begin_action())
     if not recursive:
@@ -373,8 +373,8 @@ def test_mutual_recursion_uses_active_function_stack() -> None:
         )
     )
     root = builder.construct(1)
-    first = builder.construct(2, kind="compound.procedure.noop", parent=root)
-    second = builder.construct(3, kind="compound.procedure.noop", parent=root)
+    first = builder.construct(2, kind="function.compound", parent=root)
+    second = builder.construct(3, kind="function.compound", parent=root)
     builder.act(first.begin_action())
     builder.act(second.begin_action())
     assert "call_depth" in collect_concepts(builder.ast, builder.trace)
@@ -423,7 +423,7 @@ def test_alternative_conditions_are_scoped_to_each_activation() -> None:
             elseBranch=ast_node(6, "compound_statement", statements=[]),
         )
     )
-    branch = builder.construct(1, kind="compound.alternative")
+    branch = builder.construct(1, kind="alternative.compound")
     first = builder.action(3, branch, role="first_cond", kind="inline.condition")
     second = builder.action(5, branch, role="next_cond", kind="inline.condition")
     builder.act(branch.begin_action())
@@ -459,7 +459,7 @@ def test_containing_action_skill_respects_unfold_order(
             ],
         )
     )
-    root = builder.construct(1, kind="compound.sequence.program")
+    root = builder.construct(1, kind="program.compound")
     nested = builder.construct(2, parent=root, preorder=preorder)
     nested.begin_action().rule.opaque = opaque_entry
     containing = builder.action(2, root, kind="compound")
@@ -496,7 +496,7 @@ def test_interruption_skill_requires_an_exit(node_type: str) -> None:
             ),
         )
     )
-    loop = builder.construct(1, kind="compound.loop")
+    loop = builder.construct(1, kind="loop.compound")
     builder.act(loop.begin_action())
     builder.act(builder.action(3, loop))
     assert "interruption_exits_constructs" not in collect_skills(
@@ -547,7 +547,7 @@ def test_no_early_exit_requires_an_interruption_constrained_exit() -> None:
 def test_completion_marker_is_not_collected_as_a_skill() -> None:
     builder = TraceBuilder(ast_node(1, "program_entry_point", body=[]))
     root = builder.construct(
-        1, name="global_statements_structure", kind="compound.sequence.program"
+        1, name="global_statements_structure", kind="program.compound"
     )
     builder.act(root.begin_action())
     assert not is_everything_evaluated(builder.ast, builder.trace)
@@ -560,7 +560,7 @@ def test_call_return_skill_needs_named_call_exit() -> None:
     builder = TraceBuilder(
         ast_node(1, "program_entry_point", body=[ast_node(2, "function_call")])
     )
-    call = builder.construct(2, name="func_call_structure", kind="inline.call")
+    call = builder.construct(2, name="func_call_structure", kind="call.inline")
     end = call.end_action()
     end.values = [SemanticValue(None)]
     end.bind_values()

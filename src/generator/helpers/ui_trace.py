@@ -5,6 +5,7 @@ from typing import Any
 
 from src.generator.registry import SituationRegistry
 from src.generator.serialization import registry_to_loqi
+from src.model.rules import StructureType
 from src.model.situation import Action, Construct
 from src.serialization.loqi import LoqiSerializer
 
@@ -77,7 +78,7 @@ def _candidate_actions(
     if button_type == "question":
         return _all_actions_matching(
             registry,
-            lambda action: "condition" in action.rule.kind_classes
+            lambda action: action.rule.kind.condition
             and not _expands_to_non_inline_construct(action),
         )
 
@@ -117,7 +118,7 @@ def _call_boundary_candidates(
     return _all_actions_matching(
         registry,
         lambda action: action.rule.role == role
-        and "call" in action.parent.rule.kind_classes,
+        and action.parent.rule.kind.structure is StructureType.CALL,
     )
 
 
@@ -142,9 +143,7 @@ def _resolve_inline_compound_action(
     action: Action,
 ) -> Action:
     construct = action.expands_to()
-    if construct is None or not {"inline", "compound"}.issubset(
-        construct.rule.kind_classes
-    ):
+    if construct is None or not (construct.rule.kind.inline and construct.rule.kind.compound):
         return action
 
     opaque_actions = [
@@ -188,7 +187,7 @@ def _parent_ast_id(registry: SituationRegistry, node_id: int) -> int | None:
 
 def _expands_to_non_inline_construct(action: Action) -> bool:
     construct = action.expands_to()
-    return construct is not None and "inline" not in construct.rule.kind_classes
+    return construct is not None and not construct.rule.kind.inline
 
 
 def _ambiguous_button_action_message(

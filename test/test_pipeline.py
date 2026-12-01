@@ -13,8 +13,10 @@ from src.generator.utilities import code_snippet_to_registry
 from src.generator.value_plan import default_condition_values
 from src.model.rules import (
     ActionDeclaration,
+    ActionKind,
     Behaviour,
     ConstructDeclaration,
+    ConstructKind,
     EffectDeclaration,
     Identification,
     InterruptionType,
@@ -26,19 +28,19 @@ from src.types import Node
 
 def test_non_python_rule_patch_makes_compound_actions_transparent():
     pipeline = LearningProblemGeneratorPipeline.from_code(Mock(language="c++"))
-    body = ActionDeclaration(role="body", kind="compound")
-    block_begin = ActionDeclaration(role="BEGIN", kind="BEGIN")
-    block_end = ActionDeclaration(role="END", kind="END")
+    body = ActionDeclaration(role="body", kind=ActionKind.parse("compound"))
+    block_begin = ActionDeclaration(role="BEGIN")
+    block_end = ActionDeclaration(role="END")
     pipeline.registry.rules = [
         ConstructDeclaration(
             name="while_structure",
-            kind="compound.loop",
+            kind=ConstructKind.parse("loop.compound"),
             ast_node="while_loop",
             actions=[body],
         ),
         ConstructDeclaration(
             name="block_structure",
-            kind="compound.sequence.block",
+            kind=ConstructKind.parse("block.compound"),
             ast_node="compound_statement",
             actions=[block_begin, block_end],
         ),
@@ -56,9 +58,9 @@ def test_domain_pipeline_build_construct_skips_atomic_inline_and_noop_rules():
     manager.ast.instanceof.return_value = False
     pipeline = LearningProblemGeneratorPipeline.from_code(manager)
     pipeline.registry.rules = [
-        ConstructDeclaration(name="root", kind="compound", ast_node="root_node"),
-        ConstructDeclaration(name="atom", kind="inline", ast_node="atom_node"),
-        ConstructDeclaration(name="ignored", kind="noop", ast_node="ignored_node"),
+        ConstructDeclaration(name="root", kind=ConstructKind.parse("compound"), ast_node="root_node"),
+        ConstructDeclaration(name="atom", kind=ConstructKind.parse("inline"), ast_node="atom_node"),
+        ConstructDeclaration(name="ignored", kind=ConstructKind.parse("noop"), ast_node="ignored_node"),
     ]
 
     assert pipeline._build_construct(2, {"id": 2, "type": "atom_node"}) is None
@@ -78,9 +80,9 @@ def test_domain_pipeline_build_construct_keeps_procedure_noop_rule():
     pipeline.registry.rules = [
         ConstructDeclaration(
             name="procedure",
-            kind="compound.procedure.noop",
+            kind=ConstructKind.parse("function.compound"),
             ast_node="procedure_node",
-            actions=[ActionDeclaration(role="body", kind="compound")],
+            actions=[ActionDeclaration(role="body", kind=ActionKind.parse("compound"))],
         ),
     ]
 
@@ -104,11 +106,11 @@ def test_domain_pipeline_build_construct_keeps_inline_construct_with_explicit_ac
     pipeline.registry.rules = [
         ConstructDeclaration(
             name="call",
-            kind="inline.call",
+            kind=ConstructKind.parse("call.inline"),
             ast_node="call_node",
             actions=[
-                ActionDeclaration(role="name", kind="identifier"),
-                ActionDeclaration(role="func", kind="compound"),
+                ActionDeclaration(role="name"),
+                ActionDeclaration(role="func", kind=ActionKind.parse("compound")),
             ],
         ),
     ]
@@ -183,11 +185,11 @@ def test_domain_pipeline_uses_nearest_constructable_ancestor_as_parent():
 def _construct_rule(name: str, kind: str, ast_node: str) -> ConstructDeclaration:
     return ConstructDeclaration(
         name=name,
-        kind=kind,
+        kind=ConstructKind.parse(kind),
         ast_node=ast_node,
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="END"),
         ],
     )
 
@@ -197,12 +199,12 @@ def test_domain_pipeline_implements_situation_context_registry_methods():
     pipeline = LearningProblemGeneratorPipeline.from_code(manager)
     rule = ConstructDeclaration(
         name="demo",
-        kind="compound",
+        kind=ConstructKind.parse("compound"),
         ast_node="demo_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="END", kind="END"),
-            ActionDeclaration(role="body", kind="inline"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="END"),
+            ActionDeclaration(role="body", kind=ActionKind.parse("inline")),
         ],
     )
 
@@ -238,12 +240,12 @@ def test_situation_registry_can_be_used_directly_to_lookup_actions_and_store_tra
     pipeline = LearningProblemGeneratorPipeline.from_code(manager)
     rule = ConstructDeclaration(
         name="demo",
-        kind="compound",
+        kind=ConstructKind.parse("compound"),
         ast_node="demo_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="body", kind="inline"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="body", kind=ActionKind.parse("inline")),
+            ActionDeclaration(role="END"),
         ],
     )
     construct = Construct(parent=None, ast_id=10, rule=rule, owner=pipeline.registry)
@@ -275,12 +277,12 @@ def test_situation_registry_require_action_rejects_ambiguous_matches():
     pipeline = LearningProblemGeneratorPipeline.from_code(manager)
     rule = ConstructDeclaration(
         name="demo",
-        kind="compound",
+        kind=ConstructKind.parse("compound"),
         ast_node="demo_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="body", kind="inline"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="body", kind=ActionKind.parse("inline")),
+            ActionDeclaration(role="END"),
         ],
     )
     construct = Construct(parent=None, ast_id=10, rule=rule, owner=pipeline.registry)
@@ -458,13 +460,13 @@ def test_action_possible_transitions_uses_compiled_concrete_transitions():
     pipeline = LearningProblemGeneratorPipeline.from_code(manager)
     rule = ConstructDeclaration(
         name="sequence",
-        kind="compound",
+        kind=ConstructKind.parse("compound"),
         ast_node="sequence_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="first", kind="inline", generalization="item"),
-            ActionDeclaration(role="next", kind="inline", generalization="item"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="first", kind=ActionKind.parse("inline"), generalization="item"),
+            ActionDeclaration(role="next", kind=ActionKind.parse("inline"), generalization="item"),
+            ActionDeclaration(role="END"),
         ],
         transitions=[
             TransitionDeclaration(from_role="item", to_role="next", to_when_absent="END"),
@@ -499,21 +501,21 @@ def test_domain_pipeline_fill_actions_adds_loop_values_for_condition_actions():
     pipeline = LearningProblemGeneratorPipeline.from_code(manager)
     rule = ConstructDeclaration(
         name="while_loop",
-        kind="compound.loop",
+        kind=ConstructKind.parse("loop.compound"),
         ast_node="while_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
+            ActionDeclaration(role="BEGIN"),
             ActionDeclaration(
                 role="cond",
-                kind="inline.condition",
+                kind=ActionKind.parse("inline.condition"),
                 identification=Identification(property="condition"),
             ),
             ActionDeclaration(
                 role="body",
-                kind="compound",
+                kind=ActionKind.parse("compound"),
                 identification=Identification(property="body"),
             ),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="END"),
         ],
         transitions=[
             TransitionDeclaration(from_role="BEGIN", to_role="cond"),
@@ -560,16 +562,16 @@ def test_domain_pipeline_fill_actions_adds_single_true_for_non_loop_condition():
     pipeline = LearningProblemGeneratorPipeline.from_code(manager)
     rule = ConstructDeclaration(
         name="if_structure",
-        kind="compound.alternative",
+        kind=ConstructKind.parse("alternative.compound"),
         ast_node="if_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
+            ActionDeclaration(role="BEGIN"),
             ActionDeclaration(
                 role="cond",
-                kind="inline.condition",
+                kind=ActionKind.parse("inline.condition"),
                 identification=Identification(property="condition"),
             ),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="END"),
         ],
         transitions=[
             TransitionDeclaration(from_role="BEGIN", to_role="cond"),
@@ -595,17 +597,17 @@ def test_domain_pipeline_fill_actions_creates_assumed_action_when_node_absent():
     pipeline = LearningProblemGeneratorPipeline.from_code(manager)
     rule = ConstructDeclaration(
         name="for_structure",
-        kind="compound.loop",
+        kind=ConstructKind.parse("loop.compound"),
         ast_node="for_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
+            ActionDeclaration(role="BEGIN"),
             ActionDeclaration(
                 role="cond",
-                kind="inline.condition",
+                kind=ActionKind.parse("inline.condition"),
                 identification=Identification(property="condition"),
                 behaviour=Behaviour(assumed_value=True),
             ),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="END"),
         ],
         transitions=[
             TransitionDeclaration(from_role="BEGIN", to_role="cond"),
@@ -638,17 +640,17 @@ def test_domain_pipeline_fill_actions_skips_absent_optional_action():
     pipeline = LearningProblemGeneratorPipeline.from_code(manager)
     rule = ConstructDeclaration(
         name="for_structure",
-        kind="compound.loop",
+        kind=ConstructKind.parse("loop.compound"),
         ast_node="for_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="init", kind="inline.optional"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="init", kind=ActionKind.parse("inline.optional")),
             ActionDeclaration(
                 role="cond",
-                kind="inline.condition",
+                kind=ActionKind.parse("inline.condition"),
                 identification=Identification(property="condition"),
             ),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="END"),
         ],
         transitions=[
             TransitionDeclaration(from_role="BEGIN", to_role="init"),
@@ -687,23 +689,21 @@ def test_domain_pipeline_fill_actions_creates_multiple_actions_for_self_loop_rol
     pipeline = LearningProblemGeneratorPipeline.from_code(manager)
     rule = ConstructDeclaration(
         name="block",
-        kind="compound.sequence.block",
+        kind=ConstructKind.parse("block.compound"),
         ast_node="block_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
+            ActionDeclaration(role="BEGIN"),
             ActionDeclaration(
                 role="first",
-                kind="auto",
                 identification=Identification(property_path="statements / [0]"),
                 generalization="item",
             ),
             ActionDeclaration(
                 role="next",
-                kind="auto",
                 identification=Identification(origin="previous", property_path="[next]"),
                 generalization="item",
             ),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="END"),
         ],
         transitions=[
             TransitionDeclaration(from_role="BEGIN", to_role="first"),
@@ -737,23 +737,21 @@ def test_domain_pipeline_fill_actions_skips_noop_nodes_without_materializing_con
     pipeline = LearningProblemGeneratorPipeline.from_code(manager)
     rule = ConstructDeclaration(
         name="block",
-        kind="compound.sequence.block",
+        kind=ConstructKind.parse("block.compound"),
         ast_node="block_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
+            ActionDeclaration(role="BEGIN"),
             ActionDeclaration(
                 role="first",
-                kind="auto",
                 identification=Identification(property_path="statements / [0]"),
                 generalization="item",
             ),
             ActionDeclaration(
                 role="next",
-                kind="auto",
                 identification=Identification(origin="previous", property_path="[next]"),
                 generalization="item",
             ),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="END"),
         ],
         transitions=[
             TransitionDeclaration(from_role="BEGIN", to_role="first"),
@@ -762,8 +760,8 @@ def test_domain_pipeline_fill_actions_skips_noop_nodes_without_materializing_con
     )
     pipeline.registry.rules = [
         rule,
-        ConstructDeclaration(name="noop", kind="noop", ast_node="comment"),
-        ConstructDeclaration(name="atom", kind="inline", ast_node="expression_statement"),
+        ConstructDeclaration(name="noop", kind=ConstructKind.parse("noop"), ast_node="comment"),
+        ConstructDeclaration(name="atom", kind=ConstructKind.parse("inline"), ast_node="expression_statement"),
     ]
     construct = Construct(parent=None, ast_id=10, rule=rule, owner=pipeline.registry)
     pipeline.registry.add(construct)
@@ -792,11 +790,11 @@ def test_domain_pipeline_fill_actions_skips_procedure_noop_inside_block_sequence
     pipeline = LearningProblemGeneratorPipeline.from_code(manager)
     rule = ConstructDeclaration(
         name="block",
-        kind="compound.sequence.block",
+        kind=ConstructKind.parse("block.compound"),
         ast_node="block_node",
         actions=[
-            ActionDeclaration(role="first", kind="auto", identification=Identification(property_path="statements / [0]"), generalization="item"),
-            ActionDeclaration(role="next", kind="auto", identification=Identification(origin="previous", property_path="[next]"), generalization="item"),
+            ActionDeclaration(role="first", identification=Identification(property_path="statements / [0]"), generalization="item"),
+            ActionDeclaration(role="next", identification=Identification(origin="previous", property_path="[next]"), generalization="item"),
         ],
         transitions=[
             TransitionDeclaration(from_role="BEGIN", to_role="first"),
@@ -805,8 +803,8 @@ def test_domain_pipeline_fill_actions_skips_procedure_noop_inside_block_sequence
     )
     pipeline.registry.rules = [
         rule,
-        ConstructDeclaration(name="function", kind="compound.procedure.noop", ast_node="function_definition"),
-        ConstructDeclaration(name="atom", kind="inline", ast_node="expression_statement"),
+        ConstructDeclaration(name="function", kind=ConstructKind.parse("function.compound"), ast_node="function_definition"),
+        ConstructDeclaration(name="atom", kind=ConstructKind.parse("inline"), ast_node="expression_statement"),
     ]
     construct = Construct(parent=None, ast_id=10, rule=rule, owner=pipeline.registry)
     pipeline.registry.add(construct)
@@ -832,22 +830,22 @@ def test_domain_pipeline_fill_actions_materializes_inline_construct_effects_on_c
     pipeline.registry.rules = [
         ConstructDeclaration(
             name="root",
-            kind="compound",
+            kind=ConstructKind.parse("compound"),
             ast_node="root_node",
             actions=[
-                ActionDeclaration(role="BEGIN", kind="BEGIN"),
+                ActionDeclaration(role="BEGIN"),
                 ActionDeclaration(
                     role="body",
-                    kind="inline",
+                    kind=ActionKind.parse("inline"),
                     identification=Identification(property="body"),
                 ),
-                ActionDeclaration(role="END", kind="END"),
+                ActionDeclaration(role="END"),
             ],
             transitions=[TransitionDeclaration(from_role="BEGIN", to_role="body")],
         ),
         ConstructDeclaration(
             name="return_action",
-            kind="inline",
+            kind=ConstructKind.parse("inline"),
             ast_node="return_statement",
             effects=EffectDeclaration(interruption_start=InterruptionType.RETURN),
         ),
@@ -897,10 +895,10 @@ def test_domain_pipeline_fill_actions_expands_inline_call_content_from_inner_to_
     pipeline.registry.rules = [
         ConstructDeclaration(
             name="inline_compound_atom",
-            kind="inline.compound",
+            kind=ConstructKind.parse("inline.compound"),
             ast_node="assignment_statement",
             actions=[
-                ActionDeclaration(role="content", kind="auto"),
+                ActionDeclaration(role="content"),
             ],
             transitions=[
                 TransitionDeclaration(from_role="BEGIN", to_role="content"),
@@ -913,10 +911,10 @@ def test_domain_pipeline_fill_actions_expands_inline_call_content_from_inner_to_
         ),
         ConstructDeclaration(
             name="function_call",
-            kind="inline.call",
+            kind=ConstructKind.parse("call.inline"),
             ast_node="function_call",
             actions=[
-                ActionDeclaration(role="func", kind="compound"),
+                ActionDeclaration(role="func", kind=ActionKind.parse("compound")),
             ],
         ),
     ]
@@ -1003,16 +1001,16 @@ def test_domain_pipeline_fill_actions_materializes_external_noop_outside_program
     pipeline = LearningProblemGeneratorPipeline.from_code(manager)
     call_rule = ConstructDeclaration(
         name="function_call",
-        kind="inline.call",
+        kind=ConstructKind.parse("call.inline"),
         ast_node="function_call",
-        actions=[ActionDeclaration(role="func", kind="compound")],
+        actions=[ActionDeclaration(role="func", kind=ActionKind.parse("compound"))],
         transitions=[TransitionDeclaration(from_role="BEGIN", to_role="func")],
     )
     pipeline.registry.rules = [
         call_rule,
         ConstructDeclaration(
             name="function",
-            kind="compound.procedure.noop",
+            kind=ConstructKind.parse("function.compound"),
             ast_node="function_definition",
         ),
     ]
@@ -1030,12 +1028,12 @@ def test_situation_registry_clone_is_independent_situation():
     pipeline = LearningProblemGeneratorPipeline.from_code(manager)
     rule = ConstructDeclaration(
         name="demo",
-        kind="compound",
+        kind=ConstructKind.parse("compound"),
         ast_node="demo_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="cond", kind="inline.condition"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="cond", kind=ActionKind.parse("inline.condition")),
+            ActionDeclaration(role="END"),
         ],
     )
     pipeline.registry.rules = [rule]

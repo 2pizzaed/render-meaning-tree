@@ -68,7 +68,7 @@ lambda beginActionOf(C: ConcreteConstruct) = find ConcreteAction d {
 // Вызванное определение узнаём по записи входа, созданной графом поиска.
 // Остальные раскрытия сохраняют обычную структурную привязку к AST.
 lambda unfoldsTo(action: ConcreteAction, construct: ConcreteConstruct) =
-    action->derivedFrom.role == "func" and action->belongsTo->derivedFrom.name == "func_call_structure"
+    action->derivedFrom.role == "func" and action->belongsTo->derivedFrom.structure_type == StructureType:call
         ? forAny TraceAct entered {
             $entered->hasAction->belongsTo == construct and
             $entered->hasAction->derivedFrom.role == "BEGIN" and
@@ -79,7 +79,7 @@ lambda unfoldsTo(action: ConcreteAction, construct: ConcreteConstruct) =
 
 // Определение, в которое действительно вошёл кадр; у корневого кадра — программа.
 lambda frameConstruct(frame: TraceAct) =
-    frame->hasAction->belongsTo->derivedFrom.name == "global_statements_structure"
+    frame->hasAction->belongsTo->derivedFrom.structure_type == StructureType:program
         ? frame->hasAction->belongsTo
         : (find TraceAct entry {
             $entry->inFrame == frame and
@@ -164,7 +164,7 @@ lambda frameServes(X: TraceAct, C: ConcreteConstruct) =
         isAncestorOrSelf(C, $fxFunc) and
         not forAny ConcreteConstruct fxInner {
             $fxInner != $fxFunc and
-            $fxInner->derivedFrom.name == "func_def_structure" and
+            $fxInner->derivedFrom.procedure and
             isAncestorOrSelf(C, $fxInner) and
             $fxInner=>hasAncestor($fxFunc)
         }
@@ -459,7 +459,7 @@ fragment commitCorrectAction() {
             ask (forAny TraceAct t {
                 $t=>afterOf(P0) and
                 $t->hasAction->derivedFrom.role == "BEGIN" and
-                $t->hasAction->belongsTo->derivedFrom.name == "func_def_structure"
+                $t->hasAction->belongsTo->derivedFrom.procedure
             }) out false else {
                 conclude: correct [
                     skill = "function_body_runs_on_call" ;
@@ -471,7 +471,7 @@ fragment commitCorrectAction() {
             ask (forAny TraceAct t {
                 $t=>afterOf(P0) and
                 $t->hasAction->derivedFrom.role == "END" and
-                $t->hasAction->belongsTo->derivedFrom.name == "func_def_structure"
+                $t->hasAction->belongsTo->derivedFrom.procedure
             }) out false else {
                 conclude: correct [
                     skill = "function_not_resumed_after_exit" ;
@@ -860,7 +860,7 @@ fragment checkLevel(C: ConcreteConstruct) {
                 };
                 ask (Da=>afterOf(Dp)) out false else {
                     // Для ветвления с последовательными условиями объясняем пропуск ещё не проверенных условий.
-                    ask (C->derivedFrom.kind == "compound.alternative" and hasConditionValue(Dp)) out false else {
+                    ask (C->derivedFrom.structure_type == StructureType:alternative and hasConditionValue(Dp)) out false else {
                         conclude: error [
                             skill = "alternative_conditions_in_order" ;
                             RU.explanation = "В ${C}[case='п'] условия проверяются по порядку до первого истинного. Так как между ${Dp}[case='т'] и этим действием есть ещё не проверенные условия, ${A} сейчас не выполнится." ;
@@ -921,7 +921,7 @@ fragment checkLevel(C: ConcreteConstruct) {
                 )
             ) out true else {
                 // Между ролями есть ещё не выполненные однотипные действия.
-                ask (C->derivedFrom.kind == "compound.alternative" and hasConditionValue(Dp)) out false else {
+                ask (C->derivedFrom.structure_type == StructureType:alternative and hasConditionValue(Dp)) out false else {
                     conclude: error [
                         skill = "alternative_conditions_in_order" ;
                         RU.explanation = "В ${C}[case='п'] условия проверяются по порядку до первого истинного. Так как между ${Dp}[case='т'] и этим действием есть ещё не проверенные условия, ${A} сейчас не выполнится." ;
@@ -1292,7 +1292,7 @@ fragment checkProcedureBinding() {
     var selectedProcedure: ConcreteConstruct = findExtreme inner [
         $inner == $candidate or $inner=>hasAncestor($candidate)
     ] among ConcreteConstruct candidate {
-        $candidate->derivedFrom.name == "func_def_structure" and
+        $candidate->derivedFrom.procedure and
         isAncestorOrSelf(A->belongsTo, $candidate)
     } out true else { conclude: null; };
     ask (P->inFrame->hasAction->derivedFrom.role == "func") out true else { conclude: null; };
@@ -1451,7 +1451,7 @@ tpg CtrlFlow_check(S: TraceState, P: TraceAct, A: ConcreteAction, V: SemanticVal
 
     // Шаг 2а: программа уже полностью вычислена.
     ask (
-        P->hasAction->belongsTo->derivedFrom.name == "global_statements_structure" and
+        P->hasAction->belongsTo->derivedFrom.structure_type == StructureType:program and
         P->hasAction->derivedFrom.role == "END"
     ) out false else {
         var Program: ConcreteConstruct = P->hasAction->belongsTo;
@@ -1507,12 +1507,12 @@ tpg CtrlFlow_check(S: TraceState, P: TraceAct, A: ConcreteAction, V: SemanticVal
     // Шаг 3.1: в функцию ещё не входили либо она уже завершилась.
     // До 2б: закрытое тело функции объясняет ошибку точнее, чем израсходованные значения.
     ask (forAny ConcreteConstruct fd {
-        $fd->derivedFrom.name == "func_def_structure" and
+        $fd->derivedFrom.procedure and
         isAncestorOrSelf(A->belongsTo, $fd) and
         not isConstructOpen($fd)
     }) out false else {
         ask (forAny ConcreteConstruct fd {
-            $fd->derivedFrom.name == "func_def_structure" and
+            $fd->derivedFrom.procedure and
             isAncestorOrSelf(A->belongsTo, $fd) and
             not forAny TraceAct b {
                 $b->hasAction->belongsTo == $fd and
@@ -1522,7 +1522,7 @@ tpg CtrlFlow_check(S: TraceState, P: TraceAct, A: ConcreteAction, V: SemanticVal
             true -> {
                 // Для объяснения выбираем самую внешнюю функцию с выбранным действием без вызова.
                 var UncalledFunc: ConcreteConstruct = findExtreme outer [isAncestorOrSelf($c, $outer)] among ConcreteConstruct c {
-                    $c->derivedFrom.name == "func_def_structure" and
+                    $c->derivedFrom.procedure and
                     isAncestorOrSelf(A->belongsTo, $c) and
                     not forAny TraceAct b {
                         $b->hasAction->belongsTo == $c and
@@ -1540,7 +1540,7 @@ tpg CtrlFlow_check(S: TraceState, P: TraceAct, A: ConcreteAction, V: SemanticVal
             false -> {
                 // Для объяснения выбираем самую внешнюю завершившуюся функцию с выбранным действием.
                 var FinishedFunc: ConcreteConstruct = findExtreme outer [isAncestorOrSelf($c, $outer)] among ConcreteConstruct c {
-                    $c->derivedFrom.name == "func_def_structure" and
+                    $c->derivedFrom.procedure and
                     isAncestorOrSelf(A->belongsTo, $c) and
                     not isConstructOpen($c)
                 } out true else {

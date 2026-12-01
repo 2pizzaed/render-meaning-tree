@@ -19,6 +19,7 @@ from typing import Literal
 from src.generator.helpers.call_graph import CallSite, call_graph, recursive_functions
 from src.generator.helpers.trace_features import is_function_construct
 from src.generator.registry import SituationRegistry
+from src.model.rules import StructureType
 from src.model.situation import Action, Construct
 from src.types import Node
 
@@ -127,7 +128,7 @@ def default_patterns(registry: SituationRegistry) -> dict[ActionKey, tuple[bool,
 
 
 def is_loop(construct: Construct) -> bool:
-    return "loop" in construct.rule.kind_classes
+    return construct.rule.kind.structure is StructureType.LOOP
 
 
 def exact_loop_iterations(construct: Construct) -> int | None:

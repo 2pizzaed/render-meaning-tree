@@ -382,7 +382,7 @@ class ConstructTransitionAutomaton:
         optional_roles = {
             action.role
             for action in self.actions_by_role.values()
-            if action.is_optional
+            if action.kind.optional
         }
         if not optional_roles:
             return

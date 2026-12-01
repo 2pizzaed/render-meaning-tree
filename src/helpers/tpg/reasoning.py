@@ -8,6 +8,7 @@ from typing import TextIO
 from src.generator.registry import SituationRegistry
 from src.generator.serialization import registry_to_loqi
 from src.helpers.tpg.trace import restore_trace_from_loqi
+from src.model.rules import StructureType
 from src.model.situation import Action, SemanticValue, TraceAct, TraceState
 from src.serialization.loqi import LoqiSerializer
 from src.tpg_domain import ReasoningCallError, ReasoningResult, solve_reasoning
@@ -380,6 +381,6 @@ def _is_root_end_action(
         return False
     return (
         action.rule.role == "END"
-        and entry_point.rule.name == "global_statements_structure"
+        and entry_point.rule.kind.structure is StructureType.PROGRAM
         and action.ast_id == entry_point.ast_id
     )

@@ -12,6 +12,7 @@ from typing import Any
 
 from src.generator.helpers.ui_trace import resolve_button_action
 from src.generator.registry import SituationRegistry
+from src.model.rules import StructureType
 from src.model.situation import Action, Construct, SemanticValue
 from src.serialization.loqi import LoqiSerializer
 
@@ -101,7 +102,7 @@ def is_annotated_call_end(action: Action) -> bool:
     return (
         action.rule.role == "END"
         and action.annotation is not None
-        and "call" in action.parent.rule.kind_classes
+        and action.parent.rule.kind.structure is StructureType.CALL
     )
 
 

@@ -292,7 +292,7 @@ fragment findLastTracedAction(last: TraceAct) {
     // либо переход, заданный для этого прерывания
     while (
         S.interruption_mode != InterruptionType:none 
-        and last->hasAction->belongsTo->derivedFrom.name != "global_statements_structure"
+        and last->hasAction->belongsTo->derivedFrom.structure_type != StructureType:program
     ) {
         body -> {
         // Найти последнее действие последнего вложенного конструкта, из которого еще не вышли
@@ -514,7 +514,7 @@ fragment unfoldNewConstruct(C: ConcreteConstruct) {
 
 fragment classifyAction(N: ConcreteAction) {
     // Определение процедуры выбирает граф, а не AST id действия func.
-    ask (N->derivedFrom.role == "func" and N->belongsTo->derivedFrom.name == "func_call_structure") out false else {
+    ask (N->derivedFrom.role == "func" and N->belongsTo->derivedFrom.structure_type == StructureType:call) out false else {
         var called: ConcreteConstruct = N->belongsTo;
         var boundDefinition: ConcreteConstruct = called;
         `fragment`:resolveCall(called, boundDefinition) out null;
@@ -618,7 +618,7 @@ tpg CtrlFlow_findCorrect(S: TraceState, P: TraceAct) {
     while (not L->hasAction->derivedFrom.is_opaque or L == P) {
         body -> {
             // если конец программы, то искать ничего не нужно
-            ask (L->hasAction->belongsTo->derivedFrom.name == "global_statements_structure" 
+            ask (L->hasAction->belongsTo->derivedFrom.structure_type == StructureType:program 
                 and L->hasAction->derivedFrom.role == "END") out false else {
                 conclude: true with (P = L) [
                     skill = "everything_evaluated" ;

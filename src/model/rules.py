@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Self, cast
@@ -36,6 +36,90 @@ class CallStackAction(StrEnum):
     NONE = "none"
     ADD_FRAME = "add_frame"
     DROP_FRAME = "drop_frame"
+
+
+class StructureType(StrEnum):
+    """Вид структуры конструкта (``ConstructSpec.structure_type`` в домене)."""
+
+    STATEMENT = "statement"
+    PROGRAM = "program"
+    BLOCK = "block"
+    CASE_BLOCK = "case_block"
+    ALTERNATIVE = "alternative"
+    LOOP = "loop"
+    TRY_CATCH = "try_catch"
+    CALL = "call"
+    FUNCTION = "function"
+    METHOD = "method"
+    STATIC_METHOD = "static_method"
+    CONSTRUCTOR = "constructor"
+    DESTRUCTOR = "destructor"
+    THROW = "throw"
+
+
+PROCEDURE_STRUCTURES = frozenset(
+    {
+        StructureType.FUNCTION,
+        StructureType.METHOD,
+        StructureType.STATIC_METHOD,
+        StructureType.CONSTRUCTOR,
+        StructureType.DESTRUCTOR,
+    }
+)
+SEQUENCE_STRUCTURES = frozenset(
+    {StructureType.PROGRAM, StructureType.BLOCK, StructureType.CASE_BLOCK}
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _Kind:
+    """Вид конструкта или действия.
+
+    В constructs.yml записывается словами через точку (``loop.compound``): слово - имя
+    bool-поля или, у конструкта, значение ``StructureType``. Смысл слов описан в
+    docs/domain.md, «Виды действий и конструктов».
+    """
+
+    inline: bool = False
+    compound: bool = False
+    typed: bool = False
+    implicit: bool = False
+
+    @classmethod
+    def parse(cls, text: str | None) -> Self:
+        if not text:
+            return cls()
+        names = {item.name for item in fields(cls)}
+        values: dict[str, Any] = {}
+        for word in text.split("."):
+            if "structure" in names and word in StructureType:
+                key, value = "structure", StructureType(word)
+            elif word in names and word != "structure":
+                key, value = word, True
+            else:
+                raise ValueError(f"Unknown {cls.__name__} word {word!r} in {text!r}")
+            if key in values:
+                raise ValueError(f"{cls.__name__} {text!r} sets {key!r} twice")
+            values[key] = value
+        return cls(**values)
+
+
+@dataclass(frozen=True, slots=True)
+class ConstructKind(_Kind):
+    structure: StructureType = StructureType.STATEMENT
+    # узел не является шагом трассы: признак генератора, в домен не выгружается
+    noop: bool = False
+
+    @property
+    def procedure(self) -> bool:
+        return self.structure in PROCEDURE_STRUCTURES
+
+
+@dataclass(frozen=True, slots=True)
+class ActionKind(_Kind):
+    optional: bool = False
+    annotated: bool = False
+    condition: bool = False
 
 
 class SharedDeclaration:
@@ -212,7 +296,7 @@ class ConstraintsDeclaration:
 @dataclass(slots=True)
 class ActionDeclaration(SharedDeclaration):
     role: str
-    kind: str
+    kind: ActionKind = field(default_factory=ActionKind)
     opaque: bool | None = None
     # false: повторные действия этой роли можно выполнять в любом порядке.
     # Цепочка directlyBeforeOf остаётся каноническим порядком подсказки.
@@ -232,19 +316,11 @@ class ActionDeclaration(SharedDeclaration):
             return self.opaque
         return _default_action_opaque(self.role)
 
-    @property
-    def kind_classes(self) -> set[str]:
-        return set(self.kind.split("."))
-
-    @property
-    def is_optional(self) -> bool:
-        return "optional" in self.kind_classes
-
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ActionDeclaration:
         return cls(
             role=data["role"],
-            kind=data["kind"],
+            kind=ActionKind.parse(data.get("kind")),
             opaque=data.get("opaque"),
             strict_order=bool(data.get("strict_order", True)),
             identification=Identification.from_dict(data.get("identification")),
@@ -280,7 +356,7 @@ class TransitionDeclaration(SharedDeclaration):
 @dataclass(slots=True)
 class ConstructDeclaration(SharedDeclaration):
     name: str
-    kind: str
+    kind: ConstructKind
     ast_node: AstNodeQuerySource
     # конструкт раскрывается ДО породившего его действия: это действие попадает
     # в трассу после END конструкта (вложенные вызовы выполняются первыми)
@@ -292,22 +368,16 @@ class ConstructDeclaration(SharedDeclaration):
     transitions: list[TransitionDeclaration] = field(default_factory=list)
 
     @property
-    def kind_classes(self) -> set[str]:
-        return set(self.kind.split("."))
-
-    @property
     def has_runtime_actions(self) -> bool:
         return any(action.role not in {"BEGIN", "END"} for action in self.actions)
 
     @property
     def is_atomic_inline(self) -> bool:
-        return "inline" in self.kind_classes and not self.has_runtime_actions
+        return self.kind.inline and not self.has_runtime_actions
 
     @property
     def should_build_construct(self) -> bool:
-        return "procedure" in self.kind_classes or (
-            "noop" not in self.kind_classes and not self.is_atomic_inline
-        )
+        return self.kind.procedure or (not self.kind.noop and not self.is_atomic_inline)
 
     def __post_init__(self) -> None:
         self.ast_node = AstNodeQuery.from_raw(self.ast_node)
@@ -415,7 +485,7 @@ class ConstructDeclaration(SharedDeclaration):
     def from_dict(cls, name: str, data: dict[str, Any]) -> ConstructDeclaration:
         return cls(
             name=name,
-            kind=data["kind"],
+            kind=ConstructKind.parse(data["kind"]),
             ast_node=data["ast_node"],
             preorder=bool(data.get("preorder", False)),
             applicable_languages=list(data.get("applicable_languages", [])),
@@ -529,10 +599,10 @@ def _ensure_boundary_actions(
     existing_roles = {action.role for action in actions}
     result: list[ActionDeclaration] = []
     if "BEGIN" not in existing_roles:
-        result.append(ActionDeclaration(role="BEGIN", kind="BEGIN"))
+        result.append(ActionDeclaration(role="BEGIN"))
     result.extend(actions)
     if "END" not in existing_roles:
-        result.append(ActionDeclaration(role="END", kind="END"))
+        result.append(ActionDeclaration(role="END"))
     return result
 
 
@@ -565,7 +635,7 @@ def _add_optional_absent_targets(
     *,
     strict: bool = True,
 ) -> list[TransitionDeclaration]:
-    optional_roles = {action.role for action in actions if action.is_optional}
+    optional_roles = {action.role for action in actions if action.kind.optional}
     if not optional_roles:
         return transitions
 

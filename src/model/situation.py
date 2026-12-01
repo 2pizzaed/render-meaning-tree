@@ -187,12 +187,12 @@ class Action:
 
     @property
     def is_condition(self) -> bool:
-        return "condition" in self.rule.kind_classes
+        return self.rule.kind.condition
 
     @property
     def is_annotatable(self) -> bool:
         """Правило разрешает задать цепочку значений разметкой ``<! … >``."""
-        return "annotated" in self.rule.kind_classes
+        return self.rule.kind.annotated
 
     def expands_to(self) -> Construct | None:
         if self.ast_id is None:

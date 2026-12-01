@@ -11,10 +11,12 @@ from src.generator.serialization import registry_to_loqi
 from src.generator.utilities import code_snippet_to_registry
 from src.model.rules import (
     ActionDeclaration,
+    ActionKind,
     Behaviour,
     CallStackAction,
     ConstraintsDeclaration,
     ConstructDeclaration,
+    ConstructKind,
     EffectDeclaration,
     InterruptionType,
     Metadata,
@@ -85,18 +87,16 @@ class SituationContextStub:
 def test_serialize_loqi_construct_links_transitions_to_existing_actions() -> None:
     construct = ConstructDeclaration(
         name="if_statement",
-        kind="branch",
+        kind=ConstructKind.parse("alternative.compound"),
         ast_node="IfStatement",
         actions=[
             ActionDeclaration(
                 role="BEGIN",
-                kind="marker",
                 generalization="entry",
                 effects=EffectDeclaration(call_stack=CallStackAction.ADD_FRAME),
             ),
             ActionDeclaration(
                 role="END",
-                kind="marker",
                 effects=EffectDeclaration(interruption_stop=InterruptionType.BREAK),
             ),
         ],
@@ -120,7 +120,12 @@ def test_serialize_loqi_construct_links_transitions_to_existing_actions() -> Non
             """
         obj construct_if_statement : ConstructSpec {
             name = "if_statement";
-            kind = "branch";
+            structure_type = StructureType:alternative;
+            procedure = false;
+            inline = false;
+            compound = true;
+            typed = false;
+            implicit = false;
             preorder = false;
             hasActions(action_BEGIN);
             hasActions(action_END);
@@ -129,7 +134,13 @@ def test_serialize_loqi_construct_links_transitions_to_existing_actions() -> Non
 
         obj action_BEGIN : ActionSpec {
             role = "BEGIN";
-            kind = "marker";
+            inline = false;
+            compound = false;
+            optional = false;
+            annotated = false;
+            condition = false;
+            typed = false;
+            implicit = false;
             is_opaque = false;
             strict_order = true;
             generalization = "entry";
@@ -145,7 +156,13 @@ def test_serialize_loqi_construct_links_transitions_to_existing_actions() -> Non
 
         obj action_END : ActionSpec {
             role = "END";
-            kind = "marker";
+            inline = false;
+            compound = false;
+            optional = false;
+            annotated = false;
+            condition = false;
+            typed = false;
+            implicit = false;
             is_opaque = false;
             strict_order = true;
             hasEffects(effect_break);
@@ -182,7 +199,7 @@ def test_serialize_loqi_construct_links_transitions_to_existing_actions() -> Non
 
 
 def test_serialize_loqi_action_declaration_respects_explicit_opaque() -> None:
-    action = ActionDeclaration(role="name", kind="identifier", opaque=False)
+    action = ActionDeclaration(role="name", opaque=False)
 
     rendered = serialize_loqi(action)
 
@@ -192,12 +209,12 @@ def test_serialize_loqi_action_declaration_respects_explicit_opaque() -> None:
 def test_serialize_loqi_to_when_absent_supports_single_and_many_roles() -> None:
     construct = ConstructDeclaration(
         name="loop",
-        kind="cycle",
+        kind=ConstructKind.parse("loop.compound"),
         ast_node="WhileStatement",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="marker"),
-            ActionDeclaration(role="BODY", kind="step"),
-            ActionDeclaration(role="END", kind="marker"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="BODY"),
+            ActionDeclaration(role="END"),
         ],
         transitions=[
             TransitionDeclaration(
@@ -235,11 +252,11 @@ def test_serialize_loqi_omits_action_effect_but_keeps_transition_effect_relation
     shared_effect = EffectDeclaration(interruption_start=InterruptionType.BREAK)
     construct = ConstructDeclaration(
         name="loop",
-        kind="cycle",
+        kind=ConstructKind.parse("loop.compound"),
         ast_node="ForStatement",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="marker", effects=shared_effect),
-            ActionDeclaration(role="END", kind="marker"),
+            ActionDeclaration(role="BEGIN", effects=shared_effect),
+            ActionDeclaration(role="END"),
         ],
         transitions=[
             TransitionDeclaration(
@@ -260,18 +277,17 @@ def test_serialize_loqi_uses_compiled_transitions_for_action_effects_and_general
 ):
     construct = ConstructDeclaration(
         name="sequence",
-        kind="compound",
+        kind=ConstructKind.parse("compound"),
         ast_node="Sequence",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="marker"),
+            ActionDeclaration(role="BEGIN"),
             ActionDeclaration(
                 role="first",
-                kind="step",
                 generalization="item",
                 effects=EffectDeclaration(interruption_stop=InterruptionType.BREAK),
             ),
-            ActionDeclaration(role="next", kind="step", generalization="item"),
-            ActionDeclaration(role="END", kind="marker"),
+            ActionDeclaration(role="next", generalization="item"),
+            ActionDeclaration(role="END"),
         ],
         transitions=[
             TransitionDeclaration(from_role="BEGIN", to_role="first"),
@@ -351,12 +367,12 @@ def test_serialize_loqi_errors_for_unserializable_object() -> None:
 def test_serialize_loqi_omits_rule_behaviour_relationship() -> None:
     construct = ConstructDeclaration(
         name="branch",
-        kind="if",
+        kind=ConstructKind.parse("alternative.compound"),
         ast_node="IfStatement",
         actions=[
             ActionDeclaration(
                 role="COND",
-                kind="condition",
+                kind=ActionKind.parse("condition"),
                 behaviour=Behaviour(assumed_value=True),
             )
         ],
@@ -377,7 +393,7 @@ def test_loqi_adapter_context_require_current_object_errors_without_object() -> 
 def test_serialize_loqi_renders_object_metadata() -> None:
     construct = ConstructDeclaration(
         name="branch",
-        kind="if",
+        kind=ConstructKind.parse("alternative.compound"),
         ast_node="IfStatement",
         metadata=Metadata(locale_trace_name="vetvlenie", extra={"hint": "demo"}),
     )
@@ -391,9 +407,9 @@ def test_loqi_serializer_keeps_created_objects_in_objects_list() -> None:
     serializer = LoqiSerializer()
     construct = ConstructDeclaration(
         name="branch",
-        kind="if",
+        kind=ConstructKind.parse("alternative.compound"),
         ast_node="IfStatement",
-        actions=[ActionDeclaration(role="BEGIN", kind="marker")],
+        actions=[ActionDeclaration(role="BEGIN")],
     )
 
     serializer.serialize(construct)
@@ -407,8 +423,8 @@ def test_loqi_serializer_keeps_created_objects_in_objects_list() -> None:
 
 def test_loqi_serializer_serializes_many_roots_once() -> None:
     serializer = LoqiSerializer()
-    first = ConstructDeclaration(name="first", kind="compound", ast_node="First")
-    second = ConstructDeclaration(name="second", kind="compound", ast_node="Second")
+    first = ConstructDeclaration(name="first", kind=ConstructKind.parse("compound"), ast_node="First")
+    second = ConstructDeclaration(name="second", kind=ConstructKind.parse("compound"), ast_node="Second")
 
     serializer.serialize_many([first, second])
     rendered = serializer.render()
@@ -418,7 +434,7 @@ def test_loqi_serializer_serializes_many_roots_once() -> None:
 
 
 def test_serialize_loqi_renders_root_variable_name() -> None:
-    construct = ConstructDeclaration(name="branch", kind="if", ast_node="IfStatement")
+    construct = ConstructDeclaration(name="branch", kind=ConstructKind.parse("alternative.compound"), ast_node="IfStatement")
 
     rendered = serialize_loqi(construct, var_name="BranchRule")
 
@@ -429,8 +445,8 @@ def test_serialize_loqi_renders_root_variable_name() -> None:
 
 def test_loqi_serializer_serializes_many_with_variable_names() -> None:
     serializer = LoqiSerializer()
-    first = ConstructDeclaration(name="first", kind="compound", ast_node="First")
-    second = ConstructDeclaration(name="second", kind="compound", ast_node="Second")
+    first = ConstructDeclaration(name="first", kind=ConstructKind.parse("compound"), ast_node="First")
+    second = ConstructDeclaration(name="second", kind=ConstructKind.parse("compound"), ast_node="Second")
 
     serializer.serialize_many(
         [first, second], variables={"FirstRule": first, "SecondRule": second}
@@ -449,10 +465,10 @@ def test_loqi_serializer_serializes_many_with_variable_names() -> None:
 
 
 def test_loqi_serializer_can_assign_variable_to_nested_object() -> None:
-    action = ActionDeclaration(role="BEGIN", kind="marker")
+    action = ActionDeclaration(role="BEGIN")
     construct = ConstructDeclaration(
         name="branch",
-        kind="if",
+        kind=ConstructKind.parse("alternative.compound"),
         ast_node="IfStatement",
         actions=[action],
     )
@@ -466,7 +482,7 @@ def test_loqi_serializer_can_assign_variable_to_nested_object() -> None:
 
 
 def test_loqi_serializer_rejects_invalid_variable_name() -> None:
-    construct = ConstructDeclaration(name="branch", kind="if", ast_node="IfStatement")
+    construct = ConstructDeclaration(name="branch", kind=ConstructKind.parse("alternative.compound"), ast_node="IfStatement")
 
     with pytest.raises(LoqiSerializationError, match="Invalid Loqi variable name"):
         serialize_loqi(construct, var_name="1Branch")
@@ -474,8 +490,8 @@ def test_loqi_serializer_rejects_invalid_variable_name() -> None:
 
 def test_loqi_serializer_rejects_variable_name_reuse() -> None:
     serializer = LoqiSerializer()
-    first = ConstructDeclaration(name="first", kind="compound", ast_node="First")
-    second = ConstructDeclaration(name="second", kind="compound", ast_node="Second")
+    first = ConstructDeclaration(name="first", kind=ConstructKind.parse("compound"), ast_node="First")
+    second = ConstructDeclaration(name="second", kind=ConstructKind.parse("compound"), ast_node="Second")
 
     serializer.serialize(first, var_name="Rule")
 
@@ -484,7 +500,7 @@ def test_loqi_serializer_rejects_variable_name_reuse() -> None:
 
 
 def test_loqi_serializer_rejects_multiple_variables_for_same_object() -> None:
-    construct = ConstructDeclaration(name="branch", kind="if", ast_node="IfStatement")
+    construct = ConstructDeclaration(name="branch", kind=ConstructKind.parse("alternative.compound"), ast_node="IfStatement")
 
     with pytest.raises(LoqiSerializationError, match="already has variable"):
         LoqiSerializer().serialize_many(
@@ -494,10 +510,10 @@ def test_loqi_serializer_rejects_multiple_variables_for_same_object() -> None:
 
 def test_loqi_serializer_can_lookup_serialized_object_names_and_objects() -> None:
     serializer = LoqiSerializer()
-    action = ActionDeclaration(role="BEGIN", kind="marker")
+    action = ActionDeclaration(role="BEGIN")
     construct = ConstructDeclaration(
         name="branch",
-        kind="if",
+        kind=ConstructKind.parse("alternative.compound"),
         ast_node="IfStatement",
         actions=[action],
     )
@@ -568,12 +584,12 @@ def test_serialize_loqi_situation_construct_action_and_values() -> None:
     ctx = SituationContextStub()
     construct_rule = ConstructDeclaration(
         name="demo",
-        kind="compound",
+        kind=ConstructKind.parse("compound"),
         ast_node="demo_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="body", kind="inline"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="body", kind=ActionKind.parse("inline")),
+            ActionDeclaration(role="END"),
         ],
     )
     construct = Construct(parent=None, ast_id=10, rule=construct_rule, owner=ctx)
@@ -639,12 +655,12 @@ def test_serialize_loqi_situation_action_includes_inline_effects() -> None:
     ctx = SituationContextStub()
     construct_rule = ConstructDeclaration(
         name="demo",
-        kind="compound",
+        kind=ConstructKind.parse("compound"),
         ast_node="demo_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="body", kind="inline"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="body", kind=ActionKind.parse("inline")),
+            ActionDeclaration(role="END"),
         ],
     )
     construct = Construct(parent=None, ast_id=10, rule=construct_rule, owner=ctx)
@@ -670,12 +686,12 @@ def test_serialize_loqi_situation_trace_act_links_transition_and_chain() -> None
     transition = TransitionDeclaration(from_role="BEGIN", to_role="body")
     construct_rule = ConstructDeclaration(
         name="demo_trace",
-        kind="compound",
+        kind=ConstructKind.parse("compound"),
         ast_node="demo_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="body", kind="inline"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="body", kind=ActionKind.parse("inline")),
+            ActionDeclaration(role="END"),
         ],
         transitions=[transition],
     )
@@ -710,12 +726,12 @@ def test_serialize_loqi_trace_act_in_frame_separates_recursive_activations() -> 
     ctx = SituationContextStub()
     call_rule = ConstructDeclaration(
         name="demo_call",
-        kind="inline.call",
+        kind=ConstructKind.parse("call.inline"),
         ast_node="call_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="func", kind="procedure.annotated"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="func", kind=ActionKind.parse("annotated")),
+            ActionDeclaration(role="END"),
         ],
         transitions=[
             TransitionDeclaration(
@@ -727,12 +743,12 @@ def test_serialize_loqi_trace_act_in_frame_separates_recursive_activations() -> 
     )
     def_rule = ConstructDeclaration(
         name="demo_def",
-        kind="compound",
+        kind=ConstructKind.parse("compound"),
         ast_node="def_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="body", kind="inline"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="body", kind=ActionKind.parse("inline")),
+            ActionDeclaration(role="END"),
         ],
         transitions=[TransitionDeclaration(from_role="BEGIN", to_role="body")],
     )
@@ -791,13 +807,13 @@ def test_serialize_loqi_repeated_trace_act_uses_next_semantic_value() -> None:
     transition = TransitionDeclaration(from_role="cond", to_role="body")
     construct_rule = ConstructDeclaration(
         name="demo_loop",
-        kind="compound.loop",
+        kind=ConstructKind.parse("loop.compound"),
         ast_node="demo_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="cond", kind="inline.condition"),
-            ActionDeclaration(role="body", kind="compound"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="cond", kind=ActionKind.parse("inline.condition")),
+            ActionDeclaration(role="body", kind=ActionKind.parse("compound")),
+            ActionDeclaration(role="END"),
         ],
         transitions=[transition],
     )
@@ -830,12 +846,12 @@ def test_action_consumed_value_count_counts_acts_and_explicit_values() -> None:
     ctx = SituationContextStub()
     construct_rule = ConstructDeclaration(
         name="demo_loop",
-        kind="compound.loop",
+        kind=ConstructKind.parse("loop.compound"),
         ast_node="demo_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="cond", kind="inline.condition"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="cond", kind=ActionKind.parse("inline.condition")),
+            ActionDeclaration(role="END"),
         ],
     )
     construct = Construct(parent=None, ast_id=20, rule=construct_rule, owner=ctx)

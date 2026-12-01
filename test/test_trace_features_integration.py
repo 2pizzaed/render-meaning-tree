@@ -54,7 +54,7 @@ def test_features_on_correct_traces(
     registry.variables["P"] = registry.trace_acts[0]
     for action in registry.all_actions():
         if (
-            "condition" in action.rule.kind_classes
+            action.rule.kind.condition
             and action.parent.rule.name in values
         ):
             action.values = [

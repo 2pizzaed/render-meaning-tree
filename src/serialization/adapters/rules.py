@@ -67,7 +67,12 @@ class ConstructDeclarationAdapter:
         return LoqiObjectSpec(
             properties=(
                 ctx.property("name", obj.name),
-                ctx.property("kind", obj.kind),
+                ctx.property("structure_type", obj.kind.structure),
+                ctx.property("procedure", obj.kind.procedure),
+                ctx.property("inline", obj.kind.inline),
+                ctx.property("compound", obj.kind.compound),
+                ctx.property("typed", obj.kind.typed),
+                ctx.property("implicit", obj.kind.implicit),
                 ctx.property("preorder", obj.preorder),
             ),
             relationship_links=(
@@ -94,7 +99,13 @@ class ActionDeclarationAdapter:
 
         properties = [
             ctx.property("role", obj.role),
-            ctx.property("kind", obj.kind),
+            ctx.property("inline", obj.kind.inline),
+            ctx.property("compound", obj.kind.compound),
+            ctx.property("optional", obj.kind.optional),
+            ctx.property("annotated", obj.kind.annotated),
+            ctx.property("condition", obj.kind.condition),
+            ctx.property("typed", obj.kind.typed),
+            ctx.property("implicit", obj.kind.implicit),
             ctx.property("is_opaque", obj.is_opaque),
             ctx.property("strict_order", obj.strict_order),
         ]

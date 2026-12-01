@@ -694,8 +694,9 @@
           "$ref": "#/$defs/roleTarget"
         },
         "kind": {
+          "description": "Флаги действия словами через точку (docs/domain.md, «Виды действий и конструктов»). Без kind все флаги false.",
           "type": "string",
-          "pattern": "^[A-Za-z][A-Za-z0-9._-]*$"
+          "pattern": "^(inline|compound|optional|annotated|condition|typed|implicit)(\\.(inline|compound|optional|annotated|condition|typed|implicit))*$"
         },
         "opaque": {
           "type": "boolean"
@@ -727,8 +728,7 @@
         }
       },
       "required": [
-        "role",
-        "kind"
+        "role"
       ],
       "additionalProperties": false
     },
@@ -771,8 +771,9 @@
           "$ref": "#/$defs/stringList"
         },
         "kind": {
+          "description": "Тип структуры (не больше одного) и флаги конструкта словами через точку (docs/domain.md, «Виды действий и конструктов»).",
           "type": "string",
-          "pattern": "^[A-Za-z][A-Za-z0-9._-]*$"
+          "pattern": "^(statement|program|block|case_block|alternative|loop|try_catch|call|function|method|static_method|constructor|destructor|throw|inline|compound|typed|implicit|noop)(\\.(statement|program|block|case_block|alternative|loop|try_catch|call|function|method|static_method|constructor|destructor|throw|inline|compound|typed|implicit|noop))*$"
         },
         "preorder": {
           "description": "The construct is unfolded before the action that spawns it: that action is appended to the trace after the construct's END (nested calls run first).",

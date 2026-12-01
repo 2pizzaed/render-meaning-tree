@@ -214,11 +214,11 @@ class NamingContext:
         self._compound_role_metadata: dict[int, NameMetadata] = {}
         for action in self.index.objects_of_type("ConcreteAction"):
             spec = self.index.target(action, "derivedFrom")
-            kind = LoqiRenderIndex.property_value(spec, "kind") if spec is not None else None
             ast_id = ast_id_of(action)
             if (
-                isinstance(kind, str)
-                and kind.startswith("compound")
+                spec is not None
+                and LoqiRenderIndex.property_value(spec, "compound") is True
+                and LoqiRenderIndex.property_value(spec, "inline") is not True
                 and ast_id in self._constructs_by_ast_id
                 and (metadata := NameMetadata.from_spec(spec)) is not None
             ):

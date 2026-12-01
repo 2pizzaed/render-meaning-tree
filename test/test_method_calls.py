@@ -422,7 +422,7 @@ def test_find_correct_prefers_more_specific_owner_for_same_parameters(
         act.action.parent.ast_id
         for act in registry.trace_acts
         if act.action.rule.role == "BEGIN"
-        and "procedure" in act.action.parent.rule.kind_classes
+        and act.action.parent.rule.kind.procedure
     }
     assert entered == {
         signature.procedure_body.ast_id
@@ -753,6 +753,6 @@ def test_find_correct_uses_signature_types_instead_of_ast_resolution(
         act.action.parent
         for act in registry.trace_acts
         if act.action.rule.role == "BEGIN"
-        and "procedure" in act.action.parent.rule.kind_classes
+        and act.action.parent.rule.kind.procedure
     ]
     assert entered == [expected]

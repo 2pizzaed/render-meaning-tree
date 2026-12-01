@@ -20,6 +20,7 @@ from src.generator.problems import (
 )
 from src.generator.utilities import code_snippet_to_problems, code_snippet_to_registry
 from src.helpers.tpg.reasoning import solve_graph_full_reasoning
+from src.model.rules import StructureType
 from src.model.situation import SemanticValue
 
 RECURSIVE_FACT = """
@@ -193,7 +194,7 @@ def test_condition_is_evaluated_at_most_once_per_reasoner_call(code: str, tmp_pa
     registry = code_snippet_to_registry(textwrap.dedent(code))
     for action in registry.all_actions():
         if action.is_condition:
-            pattern = (True, False) if "loop" in action.parent.rule.kind_classes else (True,)
+            pattern = (True, False) if action.parent.rule.kind.structure is StructureType.LOOP else (True,)
             action.values = [SemanticValue(value) for value in pattern * 10]
             action.bind_values()
     registry.variables["P"] = registry.trace_acts[-1]

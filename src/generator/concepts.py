@@ -10,6 +10,7 @@ from src.generator.helpers.trace_features import (
     has_node_types,
 )
 from src.helpers.bitflags import bit
+from src.model.rules import StructureType
 from src.model.situation import TraceAct
 
 # Словарь концепций (Concepts)
@@ -236,7 +237,7 @@ def has_program_function_call(ast: ASTNodeManager, trace: Sequence[TraceAct]) ->
             continue
         if any(
             act.action.parent.ast_id == path.id
-            and "call" in act.action.parent.rule.kind_classes
+            and act.action.parent.rule.kind.structure is StructureType.CALL
             for act in trace
         ):
             return True
@@ -466,7 +467,7 @@ def has_recursion(ast: ASTNodeManager, trace: Sequence[TraceAct]) -> bool:
 def has_loop_iteration(ast: ASTNodeManager, trace: Sequence[TraceAct]) -> bool:
     """At least one loop body was entered, including an empty body."""
     return any(
-        "loop" in act.action.parent.rule.kind_classes
+        act.action.parent.rule.kind.structure is StructureType.LOOP
         and act.action.rule.role == "body"
         and ast.exists(act.action.parent.ast_id)
         for act in trace

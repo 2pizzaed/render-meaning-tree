@@ -7,7 +7,9 @@ from src.generator.automaton import (
 )
 from src.model.rules import (
     ActionDeclaration,
+    ActionKind,
     ConstructDeclaration,
+    ConstructKind,
     TransitionDeclaration,
 )
 
@@ -16,12 +18,12 @@ def test_construct_automaton_iterates_linear_steps_without_callback():
     automaton = ConstructTransitionAutomaton(
         ConstructDeclaration(
             name="simple",
-            kind="compound",
+            kind=ConstructKind.parse("compound"),
             ast_node="simple_node",
             actions=[
-                ActionDeclaration(role="BEGIN", kind="BEGIN"),
-                ActionDeclaration(role="body", kind="inline"),
-                ActionDeclaration(role="END", kind="END"),
+                ActionDeclaration(role="BEGIN"),
+                ActionDeclaration(role="body", kind=ActionKind.parse("inline")),
+                ActionDeclaration(role="END"),
             ],
             transitions=[
                 TransitionDeclaration(from_role="BEGIN", to_role="body"),
@@ -40,12 +42,12 @@ def test_construct_automaton_first_and_next_step_are_simple_to_use():
     automaton = ConstructTransitionAutomaton(
         ConstructDeclaration(
             name="simple",
-            kind="compound",
+            kind=ConstructKind.parse("compound"),
             ast_node="simple_node",
             actions=[
-                ActionDeclaration(role="BEGIN", kind="BEGIN"),
-                ActionDeclaration(role="body", kind="inline"),
-                ActionDeclaration(role="END", kind="END"),
+                ActionDeclaration(role="BEGIN"),
+                ActionDeclaration(role="body", kind=ActionKind.parse("inline")),
+                ActionDeclaration(role="END"),
             ],
             transitions=[
                 TransitionDeclaration(from_role="BEGIN", to_role="body"),
@@ -67,15 +69,15 @@ def test_construct_automaton_first_and_next_step_are_simple_to_use():
 def test_construct_automaton_adds_absent_transition_for_optional_target():
     construct = ConstructDeclaration(
         name="for_loop",
-        kind="compound.loop",
+        kind=ConstructKind.parse("loop.compound"),
         ast_node="for_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="init", kind="inline.optional"),
-            ActionDeclaration(role="cond", kind="inline.condition"),
-            ActionDeclaration(role="body", kind="compound"),
-            ActionDeclaration(role="update", kind="inline.optional"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="init", kind=ActionKind.parse("inline.optional")),
+            ActionDeclaration(role="cond", kind=ActionKind.parse("inline.condition")),
+            ActionDeclaration(role="body", kind=ActionKind.parse("compound")),
+            ActionDeclaration(role="update", kind=ActionKind.parse("inline.optional")),
+            ActionDeclaration(role="END"),
         ],
         transitions=[
             TransitionDeclaration(from_role="BEGIN", to_role="init"),
@@ -96,12 +98,12 @@ def test_construct_automaton_adds_absent_transition_for_optional_target():
 def test_construct_automaton_rejects_optional_target_without_skip_path():
     construct = ConstructDeclaration(
         name="bad_optional",
-        kind="compound",
+        kind=ConstructKind.parse("compound"),
         ast_node="bad_optional_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="maybe", kind="inline.optional"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="maybe", kind=ActionKind.parse("inline.optional")),
+            ActionDeclaration(role="END"),
         ],
         transitions=[
             TransitionDeclaration(from_role="BEGIN", to_role="maybe"),
@@ -115,14 +117,14 @@ def test_construct_automaton_rejects_optional_target_without_skip_path():
 def test_construct_automaton_does_not_guess_ambiguous_optional_skip_path():
     construct = ConstructDeclaration(
         name="ambiguous_optional",
-        kind="compound",
+        kind=ConstructKind.parse("compound"),
         ast_node="ambiguous_optional_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="maybe", kind="inline.optional"),
-            ActionDeclaration(role="left", kind="inline"),
-            ActionDeclaration(role="right", kind="inline"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="maybe", kind=ActionKind.parse("inline.optional")),
+            ActionDeclaration(role="left", kind=ActionKind.parse("inline")),
+            ActionDeclaration(role="right", kind=ActionKind.parse("inline")),
+            ActionDeclaration(role="END"),
         ],
         transitions=[
             TransitionDeclaration(from_role="BEGIN", to_role="maybe"),
@@ -140,13 +142,13 @@ def test_construct_automaton_does_not_guess_ambiguous_optional_skip_path():
 def test_construct_automaton_marks_self_loop_iterations_with_explicit_step():
     construct = ConstructDeclaration(
         name="sequence",
-        kind="compound",
+        kind=ConstructKind.parse("compound"),
         ast_node="sequence_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="first", kind="inline", generalization="item"),
-            ActionDeclaration(role="next", kind="inline", generalization="item"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="first", kind=ActionKind.parse("inline"), generalization="item"),
+            ActionDeclaration(role="next", kind=ActionKind.parse("inline"), generalization="item"),
+            ActionDeclaration(role="END"),
         ],
         transitions=[
             TransitionDeclaration(from_role="BEGIN", to_role="first"),
@@ -175,13 +177,13 @@ def test_construct_automaton_marks_self_loop_iterations_with_explicit_step():
 def test_construct_automaton_marks_multi_action_loop_iteration_boundary():
     construct = ConstructDeclaration(
         name="while_loop",
-        kind="compound.loop",
+        kind=ConstructKind.parse("loop.compound"),
         ast_node="while_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="cond", kind="inline.condition"),
-            ActionDeclaration(role="body", kind="compound"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="cond", kind=ActionKind.parse("inline.condition")),
+            ActionDeclaration(role="body", kind=ActionKind.parse("compound")),
+            ActionDeclaration(role="END"),
         ],
         transitions=[
             TransitionDeclaration(from_role="BEGIN", to_role="cond"),
@@ -211,13 +213,13 @@ def test_construct_automaton_marks_multi_action_loop_iteration_boundary():
 def test_construct_automaton_detects_loop_control_action_by_condition_constraints():
     construct = ConstructDeclaration(
         name="while_loop",
-        kind="compound.loop",
+        kind=ConstructKind.parse("loop.compound"),
         ast_node="while_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="cond", kind="inline.condition"),
-            ActionDeclaration(role="body", kind="compound"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="cond", kind=ActionKind.parse("inline.condition")),
+            ActionDeclaration(role="body", kind=ActionKind.parse("compound")),
+            ActionDeclaration(role="END"),
         ],
         transitions=[
             TransitionDeclaration(from_role="BEGIN", to_role="cond"),
@@ -254,13 +256,13 @@ def test_construct_automaton_detects_loop_control_action_by_condition_constraint
 def test_construct_automaton_detects_sequential_loops():
     construct = ConstructDeclaration(
         name="two_loops",
-        kind="compound.sequence",
+        kind=ConstructKind.parse("block.compound"),
         ast_node="two_loops_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="first", kind="inline"),
-            ActionDeclaration(role="second", kind="inline"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="first", kind=ActionKind.parse("inline")),
+            ActionDeclaration(role="second", kind=ActionKind.parse("inline")),
+            ActionDeclaration(role="END"),
         ],
         transitions=[
             TransitionDeclaration(from_role="BEGIN", to_role="first"),
@@ -279,13 +281,13 @@ def test_construct_automaton_detects_sequential_loops():
 def test_construct_automaton_detects_self_loop_until_absent_control():
     construct = ConstructDeclaration(
         name="sequence",
-        kind="compound",
+        kind=ConstructKind.parse("compound"),
         ast_node="sequence_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="first", kind="inline", generalization="item"),
-            ActionDeclaration(role="next", kind="inline", generalization="item"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="first", kind=ActionKind.parse("inline"), generalization="item"),
+            ActionDeclaration(role="next", kind=ActionKind.parse("inline"), generalization="item"),
+            ActionDeclaration(role="END"),
         ],
         transitions=[
             TransitionDeclaration(from_role="BEGIN", to_role="first"),
@@ -308,12 +310,12 @@ def test_construct_automaton_detects_self_loop_until_absent_control():
 def test_construct_automaton_rejects_non_terminating_loop():
     construct = ConstructDeclaration(
         name="bad_loop",
-        kind="compound.loop",
+        kind=ConstructKind.parse("loop.compound"),
         ast_node="bad_loop_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="cond", kind="inline.condition"),
-            ActionDeclaration(role="body", kind="compound"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="cond", kind=ActionKind.parse("inline.condition")),
+            ActionDeclaration(role="body", kind=ActionKind.parse("compound")),
         ],
         transitions=[
             TransitionDeclaration(from_role="BEGIN", to_role="cond"),
@@ -329,12 +331,12 @@ def test_construct_automaton_rejects_non_terminating_loop():
 def test_construct_automaton_rejects_multiple_begin_transitions():
     construct = ConstructDeclaration(
         name="bad_begin",
-        kind="compound",
+        kind=ConstructKind.parse("compound"),
         ast_node="bad_begin_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="left", kind="inline"),
-            ActionDeclaration(role="right", kind="inline"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="left", kind=ActionKind.parse("inline")),
+            ActionDeclaration(role="right", kind=ActionKind.parse("inline")),
         ],
         transitions=[
             TransitionDeclaration(from_role="BEGIN", to_role="left"),
@@ -350,13 +352,13 @@ def test_construct_automaton_requires_explicit_transition_for_branching():
     automaton = ConstructTransitionAutomaton(
         ConstructDeclaration(
             name="branching",
-            kind="compound",
+            kind=ConstructKind.parse("compound"),
             ast_node="branching_node",
             actions=[
-                ActionDeclaration(role="BEGIN", kind="BEGIN"),
-                ActionDeclaration(role="cond", kind="inline.condition"),
-                ActionDeclaration(role="body", kind="compound"),
-                ActionDeclaration(role="END", kind="END"),
+                ActionDeclaration(role="BEGIN"),
+                ActionDeclaration(role="cond", kind=ActionKind.parse("inline.condition")),
+                ActionDeclaration(role="body", kind=ActionKind.parse("compound")),
+                ActionDeclaration(role="END"),
             ],
             transitions=[
                 TransitionDeclaration(from_role="BEGIN", to_role="cond"),
@@ -376,13 +378,13 @@ def test_construct_automaton_requires_explicit_transition_for_branching():
 def test_construct_automaton_to_dot_uses_action_roles_and_compiled_edges():
     construct = ConstructDeclaration(
         name="sequence",
-        kind="compound",
+        kind=ConstructKind.parse("compound"),
         ast_node="sequence_node",
         actions=[
-            ActionDeclaration(role="BEGIN", kind="BEGIN"),
-            ActionDeclaration(role="first", kind="inline", generalization="item"),
-            ActionDeclaration(role="next", kind="inline", generalization="item"),
-            ActionDeclaration(role="END", kind="END"),
+            ActionDeclaration(role="BEGIN"),
+            ActionDeclaration(role="first", kind=ActionKind.parse("inline"), generalization="item"),
+            ActionDeclaration(role="next", kind=ActionKind.parse("inline"), generalization="item"),
+            ActionDeclaration(role="END"),
         ],
         transitions=[
             TransitionDeclaration(from_role="BEGIN", to_role="first"),

@@ -1,6 +1,8 @@
 import re
 from pathlib import Path
 
+import pytest
+
 import test.helpers.dot as helpers_dot_module
 import test.helpers.pipeline as helpers_pipeline_module
 from src.generator.helpers import add_trace_act_for_line
@@ -13,6 +15,8 @@ from src.helpers.tpg import (
 )
 from src.model.rules import InterruptionType
 from test.helpers import (
+    TEST_DATA_DIR,
+    load_dataset_code,
     render_trace_acts_artifacts,
     resolve_test_output_dir,
     trace_acts_to_dot,
@@ -238,3 +242,14 @@ def test_trace_acts_to_dot_labels_edges_for_non_none_interruption_mode() -> None
         trace_act_interruptions=[(0, InterruptionType.BREAK)],
     )
     assert "break" in dot
+
+
+def test_load_dataset_code_reads_file_relative_to_test_data() -> None:
+    relative_path = Path("task_code") / "ctrlflow" / "bifind.py"
+    code = load_dataset_code(relative_path)
+    assert code == (TEST_DATA_DIR / relative_path).read_text(encoding="utf-8")
+
+
+def test_load_dataset_code_rejects_path_outside_test_data() -> None:
+    with pytest.raises(ValueError):
+        load_dataset_code("../conftest.py")

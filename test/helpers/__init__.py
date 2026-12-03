@@ -1,3 +1,4 @@
+from test.helpers.dataset import TEST_DATA_DIR, load_dataset_code
 from test.helpers.dot import render_trace_acts_artifacts, trace_acts_to_dot
 from test.helpers.env import (
     OPEN_TEST_ARTIFACTS_ENV_VAR,
@@ -19,8 +20,10 @@ from test.helpers.pipeline import (
 __all__ = [
     "OPEN_TEST_ARTIFACTS_ENV_VAR",
     "PNG_DOT_OUTPUT_ENV_VAR",
+    "TEST_DATA_DIR",
     "TEST_OUTPUT_DIR_ENV_VAR",
     "code_snippet_to_loqi_files",
+    "load_dataset_code",
     "pipeline_debug_json_artifacts",
     "registries_to_loqi_files",
     "render_trace_acts_artifacts",

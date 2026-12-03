@@ -84,6 +84,15 @@ When running tests that exercise Meaning Tree and TPG, RPC mode must be enabled.
 
 ## Project Documentation
 
+- `docs/` holds public project documentation only. Plans, TODOs, handoff notes, findings, and session history belong to the project state (see "Project State").
 - Record important, lasting information from the task in the relevant existing document under `docs/` (TPG documentation only with explicit approval), including behavior changes, design decisions, constraints, and usage or maintenance instructions. Keep documentation focused and consistent with the final implementation.
 - Create new documents under `docs/` only with explicit user approval. If no suitable existing document is available, propose a filename and purpose and request approval before creating it.
 - If a documentation change is agreed, keep it concise and not overloaded in meaning, yet fully understandable, without interpretations that make sense only to the agent within its session.
+
+## Project State
+
+- The project uses the `manage-app-project` skill to restore context between sessions and to keep the working state: current focus, TODO, plans, handoff notes, findings, decisions, and history. Use it for non-trivial work and when the user asks for a handoff, a saved plan, or a recorded finding; skip it for trivial one-off edits.
+- State root: `.project_state/`, hidden from git (`/.project_state/` in `.git/info/exclude`, local to this clone, no separate history). Start from `.project_state/STATE.md`. If the folder is absent in a clone, work without the skill and do not create it unless the user asks.
+- Layout: standard. History: project log.
+- Language: Russian. Frontmatter and `.project_state/memory/` stay in English.
+- `docs/` is not part of the state and keeps its own rules from "Project Documentation" (no new documents or TPG docs/diagrams edits without approval). The state may link to `docs/`; code and `docs/` must not mention or link to the state.

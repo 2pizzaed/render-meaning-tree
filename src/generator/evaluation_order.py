@@ -12,9 +12,8 @@ from __future__ import annotations
 
 from typing import cast
 
-from src.types import Node
+from src.types import CALL_NODE_TYPES, Node
 
-_CALL_TYPES = frozenset({"function_call", "method_call"})
 _ASSIGNMENT_TYPES = frozenset({"assignment_statement", "assignment_expression"})
 # Операнды вычисляются в указанном порядке, а не свободно.
 _SEQUENCED_TYPES = _ASSIGNMENT_TYPES | {
@@ -27,7 +26,7 @@ _SKIP_CHILD_KEYS = frozenset({"id", "type", "unique_hash"})
 def collect_steps(node: Node, language: str) -> list[Node]:
     """Шаги строгой цепочки: вызовы и якоря неупорядоченных групп."""
     node_type = node.get("type")
-    if node_type in _CALL_TYPES:
+    if node_type in CALL_NODE_TYPES:
         callee = [
             _as_node(node.get("receiver")),
             _as_node(node.get("object")),

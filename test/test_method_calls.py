@@ -159,7 +159,7 @@ def test_cpp_out_of_class_method_body_is_available() -> None:
         language="c++",
         mode="full",
     )
-    [call] = registry.code.ast.find_paths_by_type("method_call")
+    [call] = registry.code.ast.find_paths_by_type("pointer_method_call")
     definition = registry.code.program_procedure_definition(call.id)
     assert definition is not None
     assert registry.get_construct_for(call.id) is not None

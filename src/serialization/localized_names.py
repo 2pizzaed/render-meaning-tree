@@ -81,12 +81,12 @@ from src.serialization.loqi import (
     LoqiRenderIndex,
     LoqiRenderResult,
 )
-from src.types import Node
+from src.types import CALL_NODE_TYPES, Node
 
 TRACED_PREFIX_KEY = "traced_prefix"
 TRACED_SUFFIX_KEY = "traced_suffix"
 MAX_CODE_NAME_LENGTH = 48
-_CODE_NAME_KEYS = {"function_call", "method_call", "assignment", "statement"}
+_CODE_NAME_KEYS = {*CALL_NODE_TYPES, "assignment", "statement"}
 
 # Роль граничного действия → ключ бандла, которым дополняется имя конструкции.
 BOUNDARY_KEYS: Mapping[str, str] = {"BEGIN": "begin", "END": "end"}

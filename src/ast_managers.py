@@ -8,6 +8,7 @@ from src.coderenderer.colors import colorize_token
 from src.coderenderer.entities import RendererEntity, Token
 from src.meaning_tree import convert, node_hierarchy, to_tokens
 from src.types import (
+    CALL_NODE_TYPES,
     JSON,
     MeaningTree,
     Node,
@@ -738,7 +739,7 @@ class CodeManager:
             target = node.get(field)
             if isinstance(target, dict) and isinstance(target.get("type"), str):
                 return cast(Node, target)
-        if node["type"] in {"function_call", "method_call"}:
+        if node["type"] in CALL_NODE_TYPES:
             declaration_id = node.get("resolved_declaration_id")
             declaration = (
                 self.get_node_by_id(declaration_id)

@@ -13,6 +13,10 @@
     "metadata": {"locale_trace_name": "method_call", "locale_pronoun": "he", "identifier": true},
     "identifier_path": ["method_name"]
   },
+  "pointer_method_call": {
+    "metadata": {"locale_trace_name": "method_call", "locale_pronoun": "he", "identifier": true},
+    "identifier_path": ["method_name"]
+  },
   "variable_declaration": {
     "metadata": {"locale_trace_name": "assignment", "locale_pronoun": "it", "identifier": true},
     "identifier_path": ["declarators", "*", "identifier"]

@@ -233,6 +233,9 @@ type TokenType = Literal[
     "comma",
     "unknown",
 ]
+# Типы узлов вызова; `pointer_method_call` — `p->f()`, подтип `method_call` в Meaning Tree.
+CALL_NODE_TYPES = frozenset({"function_call", "method_call", "pointer_method_call"})
+
 type OperatorAssociativity = Literal["left", "right", "non_assoc"]
 type OperatorArity = Literal["unary", "binary", "ternary"]
 type OperandPosition = Literal["left", "center", "right"]

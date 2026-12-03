@@ -16,7 +16,7 @@ from src.model.situation import (
     TypeKind,
     ValueCategory,
 )
-from src.types import Node
+from src.types import CALL_NODE_TYPES, Node
 
 _TYPE_DECLARATIONS = {
     "class_declaration",
@@ -133,6 +133,7 @@ class _TypeSignatureBuilder:
             "float_type",
             "character_type",
             "string_type",
+            "object_type",
             "no_return",
         }:
             return None
@@ -177,6 +178,8 @@ class _TypeSignatureBuilder:
                     )
             case "string_type":
                 name = {"java": "String", "python": "str"}.get(language, "")
+            case "object_type":
+                name = {"java": "Object", "python": "object"}.get(language, "")
             case "no_return":
                 name = "NoneType" if language == "python" else "void"
         # Объявленный пользователем класс с именем встроенного типа не подменяем.
@@ -230,7 +233,7 @@ class _TypeSignatureBuilder:
         procedure_names = {s.name for s in self.registry.call_signatures.values()}
         for construct in self.registry.constructs.values():
             node = construct.ast_node
-            if node["type"] not in {"function_call", "method_call"}:
+            if node["type"] not in CALL_NODE_TYPES:
                 continue
             callee = node.get("method_name") or node.get("function")
             callee_node = _node(callee)
@@ -449,7 +452,7 @@ class _TypeSignatureBuilder:
                 return self._type(self.code.expression_type_node(node["id"]))
             case "parenthesized_expression":
                 return self._expression_type(_node(node.get("expression")))
-            case "function_call" | "method_call":
+            case "function_call" | "method_call" | "pointer_method_call":
                 declaration_id = node.get("resolved_declaration_id")
                 declaration = (
                     self.code.get_node_by_id(declaration_id)
@@ -497,7 +500,7 @@ class _TypeSignatureBuilder:
             case "parenthesized_expression":
                 if (inner := _node(node.get("expression"))) is not None:
                     return self._value_category(inner)
-            case "function_call" | "method_call":
+            case "function_call" | "method_call" | "pointer_method_call":
                 return_type = self._expression_type(node)
                 # Текущий AST не различает T& и T&&: категорию ссылочного результата не угадываем.
                 if return_type is not None and return_type.ast_type != "reference_type":

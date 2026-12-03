@@ -12,6 +12,7 @@ from src.generator.helpers.trace_features import (
 from src.helpers.bitflags import bit
 from src.model.rules import StructureType
 from src.model.situation import TraceAct
+from src.types import CALL_NODE_TYPES
 
 # Словарь концепций (Concepts)
 CONCEPTS: dict[str, int | dict[str, int]] = {
@@ -218,7 +219,7 @@ def has_lib_function_call(ast: ASTNodeManager, trace: Sequence[TraceAct]) -> boo
 
 def has_program_function_call(ast: ASTNodeManager, trace: Sequence[TraceAct]) -> bool:
     for path in active_node_paths(ast, trace):
-        if path.type not in {"function_call", "method_call"}:
+        if path.type not in CALL_NODE_TYPES:
             continue
         node = ast.get(path.id)
         declaration_id = (

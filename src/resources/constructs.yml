@@ -685,7 +685,7 @@ func_def_structure:
 func_call_structure:
   kind: call.inline
   preorder: true  # вызов выполняется раньше действия, которое его раскрывает (условие, оператор)
-  ast_node: ['function_call', 'method_call']
+  ast_node: ['function_call', 'method_call', 'pointer_method_call']
   metadata:
     locale_trace_name: "function_call"
     locale_pronoun: "he"
@@ -751,7 +751,7 @@ return_compound_action:
           key: "type"
           value_in: [
             'function_call',
-            'method_call' # могут быть другие вложенные конструкты
+            'method_call', 'pointer_method_call' # могут быть другие вложенные конструкты
           ]
   actions:
     - role: content
@@ -885,7 +885,7 @@ inline_compound_atom_structure:
           key: "type"
           value_in: [
             'function_call',
-            'method_call' # могут быть другие вложенные конструкты
+            'method_call', 'pointer_method_call' # могут быть другие вложенные конструкты
           ]
   actions:
     - role: content

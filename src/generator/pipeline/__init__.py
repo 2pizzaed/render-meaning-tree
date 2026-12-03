@@ -56,7 +56,7 @@ from src.model.rules import (
 )
 from src.model.situation import Action, Construct, SemanticValue, TraceAct
 from src.pipeline import Pipeline
-from src.types import Node, NodeQueryFormat
+from src.types import CALL_NODE_TYPES, Node, NodeQueryFormat
 
 __all__ = ["LearningProblemClassificationPipeline", "LearningProblemGeneratorPipeline"]
 
@@ -279,7 +279,7 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
         получателя и его предках. Какое из них выполнится, выбирает TPG по сигнатурам.
         """
         call = self.code.get_node_by_id(call_id)
-        if call is None or call["type"] not in {"function_call", "method_call"}:
+        if call is None or call["type"] not in CALL_NODE_TYPES:
             return False
         callee = call.get("method_name") or call.get("function")
         if isinstance(callee, dict) and callee.get("type") == "qualified_identifier":

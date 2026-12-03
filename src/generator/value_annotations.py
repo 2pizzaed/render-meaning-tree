@@ -254,7 +254,7 @@ def _targets(names: list[str | None]) -> list[str]:
 def _call_name(code: CodeManager, call: Construct) -> str | None:
     """Имя вызываемой функции или метода: по нему метка выбирает вызов."""
     node = code.get_node_by_id(call.ast_id) or {}
-    callee = node.get("method_name") if node.get("type") == "method_call" else node.get("function")
+    callee = node.get("method_name") if node.get("type") in {"method_call", "pointer_method_call"} else node.get("function")
     name = callee.get("name") if isinstance(callee, dict) else None
     return name if isinstance(name, str) else None
 

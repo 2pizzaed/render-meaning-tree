@@ -20,6 +20,15 @@ STANDARD_TYPES = {
         "java.lang.String": "string",
         "Object": "object",
         "java.lang.Object": "object",
+        # Обёртки примитивов (в AST MT - тип примитива с is_boxed)
+        "Boolean": "boxed_bool",
+        "Byte": "boxed_byte",
+        "Short": "boxed_short",
+        "Character": "boxed_char",
+        "Integer": "boxed_int",
+        "Long": "boxed_long",
+        "Float": "boxed_float",
+        "Double": "boxed_double",
     },
     "python": {
         "bool": "bool",
@@ -73,6 +82,11 @@ _BUILTIN_CASTS: dict[SupportedProgrammingLanguage, dict[str, frozenset[str]]] = 
         "type_long": frozenset({"type_float", "type_double"}),
         "type_float": frozenset({"type_double"}),
         "type_string": frozenset({"type_object"}),
+        **{
+            "type_" + suffix: frozenset({"type_object"})
+            for suffix in STANDARD_TYPES["java"].values()
+            if suffix.startswith("boxed_")
+        },
     },
     # Числовые связи Python описывают смешанную арифметику, не конверсию аргументов.
     "python": {
@@ -103,7 +117,7 @@ class TypeConversionRegistry:
             primitive = (
                 language != "python"
                 and suffix not in {"string", "object"}
-                and not (language == "java" and suffix == "void")
+                and not (language == "java" and (suffix == "void" or suffix.startswith("boxed_")))
             )
             kind = (
                 TypeKind.VALUE
@@ -174,6 +188,14 @@ class TypeConversionRegistry:
         target_id = target.builtin_id or target.domain_id
         if source_id is not None and target_id is not None:
             return target_id in _BUILTIN_CASTS[self.language].get(source_id, ())
+        # Пользовательский класс Java и Python - наследник Object/object.
+        if (
+            source_id is None
+            and target_id == "type_object"
+            and self.language != "c++"
+            and source.kind is TypeKind.REFERENCE
+        ):
+            return True
         return target in source.implicitly_casts_to
 
 

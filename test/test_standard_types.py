@@ -104,3 +104,29 @@ def test_language_tags_distinguish_float_to_int_conversion(
     )
     assert result is not None
     assert result.objects == (["type_int"] if expected else [])
+
+
+@pytest.mark.parametrize(
+    ("source", "targets"),
+    [
+        # Упаковка - в свою обёртку и Object, без расширения примитива (int -> Long нельзя).
+        ("type_int", {"type_boxed_int", "type_object"}),
+        # Распаковка - в свой примитив и его расширения.
+        ("type_boxed_int", {"type_int", "type_long", "type_float", "type_double"}),
+        ("type_boxed_char", {"type_char", "type_int", "type_long", "type_float", "type_double"}),
+        ("type_boxed_bool", {"type_bool"}),
+    ],
+)
+def test_java_boxing_casts_are_separate_from_strict_casts(
+    tmp_path: Path, source: str, targets: set[str]
+) -> None:
+    situation = tmp_path / "empty.loqi"
+    situation.write_text("", encoding="utf-8")
+    result = query_expression(
+        situation,
+        f"find Type T {{ obj:{source}=>boxingCastsTo($T) and not obj:{source}=>implicitlyCastsTo($T) }}",
+        model_dir="domain",
+        tag="java",
+    )
+    assert result is not None
+    assert set(result.objects) == targets

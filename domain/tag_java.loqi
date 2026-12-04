@@ -1,5 +1,7 @@
 // Java: widening primitive conversions (JLS 5.1.2).
-// Boxing/unboxing and value-dependent narrowing of constants are not represented.
+// Boxing and unboxing (JLS 5.1.7, 5.1.8) are boxingCastsTo: allowed only in a loose
+// invocation context (JLS 5.3), so overload resolution can try them after strict conversions.
+// Value-dependent narrowing of constants is not represented.
 // https://docs.oracle.com/javase/specs/jls/se25/html/jls-5.html#jls-5.1.2
 
 obj type_bool : Type {
@@ -7,6 +9,8 @@ obj type_bool : Type {
 	kind = TypeKind:value ;
 	is_abstract = false ;
 	is_primitive = true ;
+	boxingCastsTo(type_boxed_bool) ;
+	boxingCastsTo(type_object) ;
 }
 
 obj type_byte : Type {
@@ -19,6 +23,8 @@ obj type_byte : Type {
 	implicitlyCastsTo(type_long) ;
 	implicitlyCastsTo(type_float) ;
 	implicitlyCastsTo(type_double) ;
+	boxingCastsTo(type_boxed_byte) ;
+	boxingCastsTo(type_object) ;
 }
 
 obj type_short : Type {
@@ -30,6 +36,8 @@ obj type_short : Type {
 	implicitlyCastsTo(type_long) ;
 	implicitlyCastsTo(type_float) ;
 	implicitlyCastsTo(type_double) ;
+	boxingCastsTo(type_boxed_short) ;
+	boxingCastsTo(type_object) ;
 }
 
 obj type_char : Type {
@@ -41,6 +49,8 @@ obj type_char : Type {
 	implicitlyCastsTo(type_long) ;
 	implicitlyCastsTo(type_float) ;
 	implicitlyCastsTo(type_double) ;
+	boxingCastsTo(type_boxed_char) ;
+	boxingCastsTo(type_object) ;
 }
 
 obj type_int : Type {
@@ -51,6 +61,8 @@ obj type_int : Type {
 	implicitlyCastsTo(type_long) ;
 	implicitlyCastsTo(type_float) ;
 	implicitlyCastsTo(type_double) ;
+	boxingCastsTo(type_boxed_int) ;
+	boxingCastsTo(type_object) ;
 }
 
 obj type_long : Type {
@@ -60,6 +72,8 @@ obj type_long : Type {
 	is_primitive = true ;
 	implicitlyCastsTo(type_float) ;
 	implicitlyCastsTo(type_double) ;
+	boxingCastsTo(type_boxed_long) ;
+	boxingCastsTo(type_object) ;
 }
 
 obj type_float : Type {
@@ -68,6 +82,8 @@ obj type_float : Type {
 	is_abstract = false ;
 	is_primitive = true ;
 	implicitlyCastsTo(type_double) ;
+	boxingCastsTo(type_boxed_float) ;
+	boxingCastsTo(type_object) ;
 }
 
 obj type_double : Type {
@@ -75,6 +91,8 @@ obj type_double : Type {
 	kind = TypeKind:value ;
 	is_abstract = false ;
 	is_primitive = true ;
+	boxingCastsTo(type_boxed_double) ;
+	boxingCastsTo(type_object) ;
 }
 
 obj type_void : Type {
@@ -98,4 +116,103 @@ obj type_string : Type {
 	is_primitive = false ;
 	hasParentType(type_object) ;
 	implicitlyCastsTo(type_object) ;
+}
+
+obj type_boxed_bool : Type {
+	name = "Boolean" ;
+	kind = TypeKind:reference ;
+	is_abstract = false ;
+	is_primitive = false ;
+	hasParentType(type_object) ;
+	implicitlyCastsTo(type_object) ;
+	boxingCastsTo(type_bool) ;
+}
+
+obj type_boxed_byte : Type {
+	name = "Byte" ;
+	kind = TypeKind:reference ;
+	is_abstract = false ;
+	is_primitive = false ;
+	hasParentType(type_object) ;
+	implicitlyCastsTo(type_object) ;
+	boxingCastsTo(type_byte) ;
+	boxingCastsTo(type_short) ;
+	boxingCastsTo(type_int) ;
+	boxingCastsTo(type_long) ;
+	boxingCastsTo(type_float) ;
+	boxingCastsTo(type_double) ;
+}
+
+obj type_boxed_short : Type {
+	name = "Short" ;
+	kind = TypeKind:reference ;
+	is_abstract = false ;
+	is_primitive = false ;
+	hasParentType(type_object) ;
+	implicitlyCastsTo(type_object) ;
+	boxingCastsTo(type_short) ;
+	boxingCastsTo(type_int) ;
+	boxingCastsTo(type_long) ;
+	boxingCastsTo(type_float) ;
+	boxingCastsTo(type_double) ;
+}
+
+obj type_boxed_char : Type {
+	name = "Character" ;
+	kind = TypeKind:reference ;
+	is_abstract = false ;
+	is_primitive = false ;
+	hasParentType(type_object) ;
+	implicitlyCastsTo(type_object) ;
+	boxingCastsTo(type_char) ;
+	boxingCastsTo(type_int) ;
+	boxingCastsTo(type_long) ;
+	boxingCastsTo(type_float) ;
+	boxingCastsTo(type_double) ;
+}
+
+obj type_boxed_int : Type {
+	name = "Integer" ;
+	kind = TypeKind:reference ;
+	is_abstract = false ;
+	is_primitive = false ;
+	hasParentType(type_object) ;
+	implicitlyCastsTo(type_object) ;
+	boxingCastsTo(type_int) ;
+	boxingCastsTo(type_long) ;
+	boxingCastsTo(type_float) ;
+	boxingCastsTo(type_double) ;
+}
+
+obj type_boxed_long : Type {
+	name = "Long" ;
+	kind = TypeKind:reference ;
+	is_abstract = false ;
+	is_primitive = false ;
+	hasParentType(type_object) ;
+	implicitlyCastsTo(type_object) ;
+	boxingCastsTo(type_long) ;
+	boxingCastsTo(type_float) ;
+	boxingCastsTo(type_double) ;
+}
+
+obj type_boxed_float : Type {
+	name = "Float" ;
+	kind = TypeKind:reference ;
+	is_abstract = false ;
+	is_primitive = false ;
+	hasParentType(type_object) ;
+	implicitlyCastsTo(type_object) ;
+	boxingCastsTo(type_float) ;
+	boxingCastsTo(type_double) ;
+}
+
+obj type_boxed_double : Type {
+	name = "Double" ;
+	kind = TypeKind:reference ;
+	is_abstract = false ;
+	is_primitive = false ;
+	hasParentType(type_object) ;
+	implicitlyCastsTo(type_object) ;
+	boxingCastsTo(type_double) ;
 }

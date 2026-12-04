@@ -31,6 +31,17 @@ _NAMED_TYPES = {
     "interface_type",
     "enum_type",
 }
+# MT передаёт обёртку Java как тип примитива с is_boxed.
+_JAVA_BOXED_NAMES = {
+    "boolean": "Boolean",
+    "byte": "Byte",
+    "short": "Short",
+    "char": "Character",
+    "int": "Integer",
+    "long": "Long",
+    "float": "Float",
+    "double": "Double",
+}
 _PROCEDURES = {
     "function_declaration",
     "method_declaration",
@@ -189,6 +200,8 @@ class _TypeSignatureBuilder:
                 name = {"java": "Object", "python": "object"}.get(language, "")
             case "no_return":
                 name = "NoneType" if language == "python" else "void"
+        if language == "java" and node.get("is_boxed"):
+            name = _JAVA_BOXED_NAMES.get(name, "")
         # Объявленный пользователем класс с именем встроенного типа не подменяем.
         if any(
             _name(declaration.get("name")) == name
@@ -319,13 +332,8 @@ class _TypeSignatureBuilder:
                 name += " const"
         elif standard is not None:
             name, domain_id = standard
-            primitive = (
-                self.code.language != "python"
-                and domain_id not in {"type_string", "type_object"}
-                and not (self.code.language == "java" and domain_id == "type_void")
-            )
-            if primitive or self.code.language == "c++" or domain_id == "type_void":
-                kind = TypeKind.VALUE
+            builtin = self.conversions.builtin_types[domain_id]
+            primitive, kind = builtin.is_primitive, builtin.kind
             if node.get("is_const"):
                 name = "const " + name
                 domain_id = None

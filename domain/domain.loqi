@@ -293,6 +293,8 @@ class Type : ASTEntity {
 	rel hasDescendants(Type) : opposite to inheritedFrom ;
 
 	rel implicitlyCastsTo(Type) ;
+	// только с упаковкой или распаковкой (Java, JLS 5.3: нестрогий контекст вызова)
+	rel boxingCastsTo(Type) ;
 } [
 	RU.localizedName = "тип данных" ;
 	EN.localizedName = "type" ;

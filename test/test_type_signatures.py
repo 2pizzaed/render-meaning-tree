@@ -115,6 +115,22 @@ def test_void_none_and_qualified_primitive_pointer_types(tmp_path: Path) -> None
     assert not signature.return_type.is_primitive
 
 
+def test_java_boxed_types_reference_wrapper_tag_objects() -> None:
+    registry = code_snippet_to_registry(
+        "class M { static void f(Integer a, int b, Character c, java.lang.Long d) {} }",
+        language="java",
+        mode="full",
+    )
+    assert {name: t.domain_id for name, t in registry.types.items() if t.domain_id}.items() >= {
+        ("Integer", "type_boxed_int"),
+        ("int", "type_int"),
+        ("Character", "type_boxed_char"),
+        ("Long", "type_boxed_long"),
+    }
+    assert not registry.types["Integer"].is_primitive
+    assert registry.types["Integer"].kind is TypeKind.REFERENCE
+
+
 def test_java_types_and_signatures_are_built_from_ast() -> None:
     registry = code_snippet_to_registry(
         """
@@ -138,7 +154,9 @@ def test_java_types_and_signatures_are_built_from_ast() -> None:
         for t in (interface, base, child)
     )
     assert child.parents == [base]
-    assert child.implicitly_casts_to == [base, interface]
+    assert child.implicitly_casts_to[:2] == [base, interface]
+    # Класс Java приводится к Object без упаковки: объект тега, а не тип фрагмента.
+    assert [t.domain_id for t in child.implicitly_casts_to[2:]] == ["type_object"]
     for node in registry.code.nodes_cache.values():
         if node["type"] in {"class_type", "interface_type"}:
             assert registry.types_by_ast_id[node["id"]].name in registry.types
@@ -211,7 +229,9 @@ class B(A):
     assert method.return_type is registry.types["A"]
     assert method.total_arg_count == 1 and method.required_arg_count == 0
     assert method.arguments[0].type is registry.types["A"]
-    assert registry.types["B"].implicitly_casts_to == [registry.types["A"]]
+    b_casts = registry.types["B"].implicitly_casts_to
+    assert b_casts[0] is registry.types["A"]
+    assert [t.domain_id for t in b_casts[1:]] == ["type_object"]
 
     nested = code_snippet_to_registry(
         "class A {} class Outer { static class A {} A f(A x) { return x; } }",

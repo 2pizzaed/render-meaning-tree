@@ -5,6 +5,7 @@ import pytest
 
 from src.ast_managers import prepare_code
 from src.coderenderer.html import extract_buttons_from_context, prepare_html_context
+from src.generator.registry import SituationRegistry
 from src.generator.serialization import registry_to_loqi
 from src.generator.utilities import code_manager_to_registry, code_snippet_to_registry
 from src.helpers.tpg import TraceStep
@@ -19,6 +20,7 @@ from src.helpers.tpg.reasoning import (
     solve_graph_full_reasoning,
     solve_pipeline_reasoning,
 )
+from src.model.situation import CallSignature
 from src.tpg_domain import validate_domain_loqi
 from src.types import SupportedProgrammingLanguage
 from test.playground.app import serialize_reasoning_result
@@ -340,6 +342,70 @@ def test_find_correct_binds_signatures_and_enters_definition(
 
 
 @pytest.mark.parametrize(
+    ("language", "code", "expected_owner"),
+    [
+        pytest.param(
+            "java",
+            "class A { int f() {return 1;} } class B extends A { int f() {return 2;} } "
+            "class Main { public static void main(String[] args) { A a = new B(); a.f(); } }",
+            "B",
+            id="java_override",
+        ),
+        pytest.param(
+            "java",
+            "class A { int f() {return 1;} } class B extends A { int f() {return 2;} } "
+            "class C extends B {} "
+            "class Main { public static void main(String[] args) { A a = new C(); a.f(); } }",
+            "B",
+            id="java_inherited_override",
+        ),
+        pytest.param(
+            "java",
+            "class A { int f() {return 1;} } class B extends A { int f() {return 2;} } "
+            "class Main { public static void main(String[] args) {\n"
+            "  A a = new B(); if (args.length > 0) { a = new A(); } a.f(); } }",
+            "A",  # класс объекта по коду не виден: остаётся объявленный тип
+            id="java_unknown_class",
+        ),
+        pytest.param(
+            "c++",
+            "struct A { virtual int f() {return 1;} }; struct B : A { int f() override {return 2;} };\n"
+            "A* p = new B(); int r = p->f();",
+            "B",
+            id="cpp_virtual",
+        ),
+        pytest.param(
+            "c++",
+            "struct A { int f() {return 1;} }; struct B : A { int f() {return 2;} };\n"
+            "A* p = new B(); int r = p->f();",
+            "A",
+            id="cpp_non_virtual",
+        ),
+    ],
+)
+def test_find_correct_enters_override_of_object_class(
+    tmp_path: Path, language: SupportedProgrammingLanguage, code: str, expected_owner: str
+) -> None:
+    registry = code_snippet_to_registry(code, language=language, mode="full")
+    registry.variables["P"] = registry.trace_acts[-1]
+    output = solve_graph_full_reasoning(
+        tmp_path, registry, model_dir="domain", time_limit_seconds=20
+    )
+    assert output.result.result is True and not output.result.exceptions
+    owners = {
+        s.procedure_body.ast_id: s.owner.name
+        for s in registry.call_signatures.values()
+        if s.name == "f" and s.procedure_body is not None and s.owner is not None
+    }
+    entered = [
+        owners[act.action.parent.ast_id]
+        for act in registry.trace_acts
+        if act.action.rule.role == "BEGIN" and act.action.parent.ast_id in owners
+    ]
+    assert entered == [expected_owner]
+
+
+@pytest.mark.parametrize(
     ("overloads", "argument"),
     [
         # Этап без упаковки важнее более узкого параметра с упаковкой.
@@ -491,6 +557,77 @@ def test_main_explains_most_specific_overload(
     explanation = collect_explanations_from_result(ExplanationType.ERROR, output.result)
     assert explanation is not None
     assert explanation.skill_names() == {"overload_exact_match_preferred"}
+
+
+_JAVA_OVERRIDE = (
+    "class A { int f() {return 1;} } class B extends A { int f() {return 2;} } "
+    "class C extends B { int f() {return 3;} } "
+    "class Main { public static void main(String[] args) { A a = new B(); a.f(); } }"
+)
+_CPP_OVERRIDE = (
+    "struct A { {virtual} int f() {return 1;} }; struct B : A { int f() {return 2;} };\n"
+    "A* p = new B(); int r = p->f();"
+)
+
+
+@pytest.mark.parametrize(
+    ("language", "code", "selected_owner", "diagnostic", "explained"),
+    [
+        pytest.param("java", _JAVA_OVERRIDE, "B", None, None, id="java_object_class"),
+        pytest.param(
+            "java", _JAVA_OVERRIDE, "A", "call_owner_preferred",
+            "Для объекта типа B выполняется", id="java_declared_type",
+        ),
+        pytest.param(
+            "java", _JAVA_OVERRIDE, "C", "call_owner_matches",
+            "Класс C к ним не относится", id="java_subclass_of_object",
+        ),
+        pytest.param(
+            "c++", _CPP_OVERRIDE.replace("{virtual}", "virtual"), "A", "call_owner_preferred",
+            "Для объекта типа B выполняется", id="cpp_virtual_declared_type",
+        ),
+        pytest.param(
+            "c++", _CPP_OVERRIDE.replace("{virtual} ", ""), "B", "call_owner_matches",
+            "для объекта типа A", id="cpp_non_virtual_object_class",
+        ),
+    ],
+)
+def test_main_checks_override_by_object_class(
+    tmp_path: Path,
+    language: SupportedProgrammingLanguage,
+    code: str,
+    selected_owner: str,
+    diagnostic: str | None,
+    explained: str | None,
+) -> None:
+    registry = code_snippet_to_registry(code, language=language, mode="full")
+    actual = next(s for s in registry.call_signatures.values() if s.call is not None)
+    [selected] = [
+        s
+        for s in registry.call_signatures.values()
+        if s.procedure_body is not None and s.owner is not None and s.owner.name == selected_owner
+    ]
+    assert selected.procedure_body is not None
+    [body_action] = selected.procedure_body.action_by_role("func_body")
+    body = body_action.expands_to()
+    assert body is not None
+    _advance_to_call(tmp_path, registry, actual)
+    output = check_graph_stepwise_reasoning(
+        tmp_path,
+        registry,
+        [TraceStep(body.begin_action())],
+        model_dir="domain",
+        json_trace=True,
+    )
+    assert not output.result.exceptions
+    feedback = serialize_reasoning_result(output.result, language)
+    if diagnostic is None:
+        assert output.result.result is True
+        assert "overriding_method_executed" in str(feedback["skills"])
+        return
+    assert output.result.result is False
+    assert diagnostic in str(output.result.trace)
+    assert explained is not None and explained in str(feedback["localizedExplanations"])
 
 
 def test_main_checks_later_argument_types(tmp_path: Path) -> None:
@@ -745,6 +882,17 @@ def test_main_explains_wrong_inherited_definition(
     assert explanation.skill_names() == {"overriding_method_executed"}
 
 
+def _advance_to_call(tmp_path: Path, registry: SituationRegistry, actual: CallSignature) -> None:
+    """Accept hinted steps until the next correct step is the entry of the actual call."""
+    assert actual.call is not None
+    for _ in range(10):
+        hint = find_graph_next_correct_action(tmp_path, registry, model_dir="domain")
+        assert hint.action is not None
+        if hint.action is actual.call.begin_action():
+            return
+    pytest.fail("Call entry was not reached")
+
+
 @pytest.mark.parametrize(
     ("code", "known_types", "expected_skills"),
     [
@@ -882,13 +1030,7 @@ def test_main_confirms_call_skills_only_for_real_choice(
     assert body is not None
     if not known_types:
         actual.arguments[0].type = None
-    for _ in range(5):
-        hint = find_graph_next_correct_action(tmp_path, registry, model_dir="domain")
-        assert hint.action is not None
-        if hint.action is actual.call.begin_action():
-            break
-    else:
-        pytest.fail("Call entry was not reached")
+    _advance_to_call(tmp_path, registry, actual)
     output = check_graph_stepwise_reasoning(
         tmp_path,
         registry,

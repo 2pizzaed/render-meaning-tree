@@ -28,6 +28,29 @@ lambda argumentFits(actual: CallArgument, formal: CallArgument) =
 lambda applicable(first: CallSignature, second: CallSignature) =
     subcall("argumentsApplicable", first, second);
 
+// Класс объекта при этом выполнении вызова известен: значение акта receiver с типом.
+lambda knownObjectClass(R: TraceAct) =
+    R->hasAction->derivedFrom.role == "receiver" and R=>hasValue() and R->hasValue=>hasType();
+
+// Ближайшее к классу объекта переопределение formal с теми же параметрами
+// (сам formal, если переопределений в цепочке класса объекта нет).
+lambda dispatchedTo(formal: CallSignature, objectClass: Type) =
+    findExtreme closest [$closest == $o or $closest->hasOwner=>inheritedFrom($o->hasOwner)]
+    among CallSignature o {
+        $o == formal or
+        $o=>belongsToProcedureBody() and $o.name == formal.name and $o=>hasOwner() and
+        ($o->hasOwner == objectClass or objectClass=>inheritedFrom($o->hasOwner)) and
+        $o->hasOwner=>inheritedFrom(formal->hasOwner) and
+        subcall("sameParameters", formal, $o) == OptionalBool:`true`
+    };
+
+// Тело, которое выполняется для выбранной перегрузки: у виртуального метода -
+// переопределение по классу объекта из акта получателя R, иначе само определение.
+lambda executedBody(formal: CallSignature, R: TraceAct) =
+    formal.dispatch == MethodDispatchKind:virtual and knownObjectClass(R) ?
+        dispatchedTo(formal, R->hasValue->hasType)->belongsToProcedureBody :
+        formal->belongsToProcedureBody;
+
 lambda argumentExact(actual: CallArgument, formal: CallArgument) =
     not actual=>hasType() and not formal=>hasType() or
     actual=>hasType() and formal=>hasType() and actual->hasType == formal->hasType;
@@ -80,7 +103,9 @@ fragment findMoreSpecificOwner(actual: CallSignature, formal: CallSignature, pre
 // Точное соответствие - частный случай наиболее специфичного, но проверяется первым:
 // в C++ приведения числовых типов взаимны, и специфичность их не различает.
 // mutex требует единственного подходящего определения, а не первого в файле.
-fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct) {
+// Перегрузка выбирается по объявленному типу получателя, тело виртуального метода -
+// по классу объекта (receiverAct - последний акт трассы перед входом в тело).
+fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct, receiverAct: TraceAct) {
     var actualSignature: CallSignature = callSignatureOf(call) out true else {
         conclude: error [exception = true; exceptionName = "MissingCallSignature";];
     };
@@ -96,7 +121,7 @@ fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct) {
             };
         }
         true -> {
-            eval(definition = boundSignature->belongsToProcedureBody);
+            eval(definition = executedBody(boundSignature, receiverAct));
             conclude: null;
         }
         false, null -> {
@@ -118,7 +143,7 @@ fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct) {
                     conclude: true with (boundSignature = strict);
                 }
                 true -> {
-                    eval(definition = boundSignature->belongsToProcedureBody);
+                    eval(definition = executedBody(boundSignature, receiverAct));
                     conclude: null;
                 }
                 false, null -> {
@@ -139,7 +164,7 @@ fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct) {
                             conclude: true with (boundSignature = loose);
                         }
                         true -> {
-                            eval(definition = boundSignature->belongsToProcedureBody);
+                            eval(definition = executedBody(boundSignature, receiverAct));
                             conclude: null;
                         }
                         false, null -> {
@@ -539,7 +564,7 @@ fragment classifyAction(N: ConcreteAction) {
     ask (N->derivedFrom.role == "func" and N->belongsTo->derivedFrom.structure_type == StructureType:call) out false else {
         var called: ConcreteConstruct = N->belongsTo;
         var boundDefinition: ConcreteConstruct = called;
-        `fragment`:resolveCall(called, boundDefinition) out null;
+        `fragment`:resolveCall(called, boundDefinition, L) out null;
         `fragment`:unfoldNewConstruct(boundDefinition);
     };
     // если действие является непрозрачным

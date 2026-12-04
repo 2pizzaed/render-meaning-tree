@@ -340,6 +340,58 @@ def test_find_correct_binds_signatures_and_enters_definition(
 
 
 @pytest.mark.parametrize(
+    ("overloads", "argument"),
+    [
+        # Этап без упаковки важнее более узкого параметра с упаковкой.
+        ("static int f(long x) {return 0;} static int f(Integer x) {return 0;}", "1"),
+        # Только с упаковкой: наиболее специфичный параметр.
+        ("static int f(Integer x) {return 0;} static int f(Object x) {return 0;}", "1"),
+        # Без упаковки: наиболее специфичное расширение.
+        ("static int f(long x) {return 0;} static int f(double x) {return 0;}", "1"),
+        ("static int f(A x) {return 0;} static int f(Object x) {return 0;}", "new B()"),
+        # Строгое приведение Integer -> Object важнее распаковки.
+        ("static int f(int x) {return 0;} static int f(Object x) {return 0;}", "v"),
+        # Распаковка с расширением: int уже long.
+        ("static int f(long x) {return 0;} static int f(int x) {return 0;}", "v"),
+    ],
+)
+def test_find_correct_chooses_overload_like_meaning_tree(
+    tmp_path: Path, overloads: str, argument: str
+) -> None:
+    registry = code_snippet_to_registry(
+        "class A {} class B extends A {} "
+        f"class Main {{ {overloads} "
+        f"public static void main(String[] args) {{ Integer v = 2; f({argument}); }} }}",
+        language="java",
+        mode="full",
+    )
+    [call] = [s for s in registry.call_signatures.values() if s.name == "f" and s.call]
+    call_node = registry.code.get_node_by_id(call.ast_id)
+    assert call_node is not None
+    [expected] = [
+        s.procedure_body
+        for s in registry.call_signatures.values()
+        if s.procedure_body is not None and s.ast_id == call_node.get("resolved_declaration_id")
+    ]
+    registry.variables["P"] = registry.trace_acts[-1]
+    output = solve_graph_full_reasoning(
+        tmp_path, registry, model_dir="domain", time_limit_seconds=20
+    )
+    assert output.result.result is True and not output.result.exceptions
+    definitions = {
+        s.procedure_body.ast_id
+        for s in registry.call_signatures.values()
+        if s.name == "f" and s.procedure_body is not None
+    }
+    entered = [
+        act.action.parent.ast_id
+        for act in registry.trace_acts
+        if act.action.rule.role == "BEGIN" and act.action.parent.ast_id in definitions
+    ]
+    assert expected is not None and entered == [expected.ast_id]
+
+
+@pytest.mark.parametrize(
     ("parameter_type", "return_type", "diagnostics"),
     [
         ("boolean", "boolean", {"call_argument_type_matches"}),
@@ -394,6 +446,51 @@ def test_main_explains_selected_overload(
     assert explanation.skill_names() == expected_skills
     assert "overriding_method_executed" not in skills
     assert all(diagnostic in str(output.result.trace) for diagnostic in diagnostics)
+
+
+@pytest.mark.parametrize(
+    ("overloads", "selected_type", "diagnostic", "explained"),
+    [
+        ("long|Integer", "Integer", "call_unboxed_overload_preferred", "типа int передаётся в параметр типа Integer"),
+        ("long|double", "double", "call_most_specific_preferred", "имеет тип double"),
+        ("Integer|Object", "Object", "call_most_specific_preferred", "имеет тип Object"),
+    ],
+)
+def test_main_explains_most_specific_overload(
+    tmp_path: Path,
+    overloads: str,
+    selected_type: str,
+    diagnostic: str,
+    explained: str,
+) -> None:
+    definitions = " ".join(f"static int f({t} x) {{return 0;}}" for t in overloads.split("|"))
+    registry = code_snippet_to_registry(
+        f"class Main {{ {definitions} public static void main(String[] args) {{f(1);}} }}",
+        language="java",
+        mode="full",
+    )
+    [chosen] = [
+        s
+        for s in registry.call_signatures.values()
+        if s.procedure_body is not None
+        and s.arguments[0].type is not None
+        and s.arguments[0].type.name == selected_type
+    ]
+    assert chosen.procedure_body is not None
+    # Шаг студента - вход в выбранное определение.
+    [selected] = chosen.procedure_body.action_by_role("BEGIN")
+    find_graph_next_correct_action(tmp_path, registry, model_dir="domain")
+    output = check_graph_stepwise_reasoning(
+        tmp_path, registry, [TraceStep(selected)], model_dir="domain", json_trace=True
+    )
+    assert not output.result.exceptions
+    feedback = serialize_reasoning_result(output.result, "java")
+    assert output.result.result is False
+    assert diagnostic in str(output.result.trace)
+    assert explained in str(feedback["localizedExplanations"])
+    explanation = collect_explanations_from_result(ExplanationType.ERROR, output.result)
+    assert explanation is not None
+    assert explanation.skill_names() == {"overload_exact_match_preferred"}
 
 
 def test_main_checks_later_argument_types(tmp_path: Path) -> None:
@@ -735,6 +832,22 @@ def test_main_explains_wrong_inherited_definition(
             True,
             {"overload_matches_arguments"},
         ),
+        (
+            (
+                "class Main { static int f(long x) {return 0;} static int f(Integer x) {return 0;} "
+                "public static void main(String[] args) {f(1);} }"
+            ),
+            True,
+            {"overload_matches_arguments", "overload_exact_match_preferred"},
+        ),
+        (
+            (
+                "class Main { static int f(long x) {return 0;} static int f(double x) {return 0;} "
+                "public static void main(String[] args) {f(1);} }"
+            ),
+            True,
+            {"overload_matches_arguments", "overload_exact_match_preferred"},
+        ),
     ],
     ids=[
         "single_definition",
@@ -747,6 +860,8 @@ def test_main_explains_wrong_inherited_definition(
         "override",
         "inherited",
         "inherited_overload",
+        "unboxed_over_boxing",
+        "most_specific",
     ],
 )
 def test_main_confirms_call_skills_only_for_real_choice(

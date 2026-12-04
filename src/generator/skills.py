@@ -425,18 +425,16 @@ def has_overload_matches_arguments(
 def has_overload_exact_match_preferred(
     ast: ASTNodeManager, trace: Sequence[TraceAct]
 ) -> bool:
-    """An exact typed match is bound while another overload accepts as many arguments.
+    """A typed call is bound while another overload accepts as many arguments.
 
-    Conversions between built-in types are declared in the language tag, so the
-    competing overload is approximated by arity; TPG confirms the skill only when
-    that overload needs an implicit conversion.
+    The bound overload must be preferred over the other one: an exact match, no
+    boxing, or narrower parameters (JLS 15.12.2). Conversions between built-in
+    types are declared in the language tag, so the competing overload is
+    approximated by arity; TPG confirms the skill only when that overload loses.
     """
     return any(
         bool(actual.arguments)
-        and all(
-            supplied.type is not None and supplied.type is parameter.type
-            for supplied, parameter in zip(actual.arguments, formal.arguments)
-        )
+        and all(supplied.type is not None for supplied in actual.arguments)
         and _owner_reachable(actual, other)
         and not _same_parameter_types(formal, other)
         and other.required_arg_count <= actual.total_arg_count <= other.total_arg_count

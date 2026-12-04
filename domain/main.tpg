@@ -1113,6 +1113,16 @@ lambda sameOrUnknownType(supplied: CallArgument, required: CallArgument) =
 lambda argumentFits(supplied: CallArgument, required: CallArgument) =
     sameOrUnknownType(supplied, required) or supplied->hasType=>implicitlyCastsTo(required->hasType);
 
+// Нестрогий контекст вызова (JLS 5.3): ещё и упаковка или распаковка.
+lambda argumentFitsLoose(supplied: CallArgument, required: CallArgument) =
+    argumentFits(supplied, required) or supplied->hasType=>boxingCastsTo(required->hasType);
+
+// Применимость аргументов first к параметрам second (граф argumentsApplicable):
+// OptionalBool:true - без упаковки, null - с упаковкой; для двух определений -
+// параметры first не шире параметров second.
+lambda applicable(first: CallSignature, second: CallSignature) =
+    subcall("argumentsApplicable", first, second);
+
 lambda argumentExact(actual: CallArgument, formal: CallArgument) =
     not actual=>hasType() and not formal=>hasType() or
     actual=>hasType() and formal=>hasType() and actual->hasType == formal->hasType;
@@ -1176,7 +1186,8 @@ fragment checkOwnerPreference(actual: CallSignature, formal: CallSignature) {
 
 
 // Пары аргумент-параметр перебираются от supplied и required до первой пары с разными
-// известными типами; true, если аргумент этой пары неявно приводится к параметру.
+// известными типами; true, если аргумент этой пары неявно приводится к параметру
+// (в том числе с упаковкой или распаковкой).
 // supplied и required остаются на этой паре.
 fragment firstConversion(supplied: CallArgument, required: CallArgument) {
     while (sameOrUnknownType(supplied, required) and supplied=>directlyBeforeOf()) {
@@ -1189,12 +1200,30 @@ fragment firstConversion(supplied: CallArgument, required: CallArgument) {
         }
         true, false, null -> out;
     };
-    ask (not sameOrUnknownType(supplied, required) and argumentFits(supplied, required)) out true else { conclude: false; };
+    ask (not sameOrUnknownType(supplied, required) and argumentFitsLoose(supplied, required)) out true else { conclude: false; };
     conclude: true;
 }
 
-// Аргументы от supplied до последнего подходят к соответствующим параметрам.
+// Аргументы от supplied до последнего подходят к соответствующим параметрам
+// (в том числе с упаковкой или распаковкой).
 fragment remainingArgumentsFit(supplied: CallArgument, required: CallArgument) {
+    while (argumentFitsLoose(supplied, required) and supplied=>directlyBeforeOf()) {
+        body -> {
+            eval({
+                supplied = supplied->directlyBeforeOf;
+                required = required->directlyBeforeOf;
+            });
+            conclude: null;
+        }
+        true, false, null -> out;
+    };
+    ask (argumentFitsLoose(supplied, required) and not supplied=>directlyBeforeOf()) out true else { conclude: false; };
+    conclude: true;
+}
+
+// Пропускает пары, подходящие без упаковки: supplied и required остаются на первой
+// паре, которой нужна упаковка или распаковка.
+fragment skipStrictArguments(supplied: CallArgument, required: CallArgument) {
     while (argumentFits(supplied, required) and supplied=>directlyBeforeOf()) {
         body -> {
             eval({
@@ -1205,7 +1234,6 @@ fragment remainingArgumentsFit(supplied: CallArgument, required: CallArgument) {
         }
         true, false, null -> out;
     };
-    ask (argumentFits(supplied, required) and not supplied=>directlyBeforeOf()) out true else { conclude: false; };
     conclude: true;
 }
 
@@ -1252,6 +1280,72 @@ fragment checkExactPreference(actual: CallSignature, formal: CallSignature) {
                 true, false, null -> { conclude: correct; }
             };
         }
+    };
+}
+
+
+// Среди применимых определений выполняется наиболее специфичное (JLS 15.12.2): сначала
+// рассматриваются определения, к которым аргументы подходят без упаковки и распаковки,
+// и только если таких нет - остальные; из них - определение, параметры которого не шире
+// параметров других. Соперника с точным соответствием типов объясняет checkExactPreference.
+// Выбранное определение здесь уже применимо.
+fragment checkMostSpecific(actual: CallSignature, formal: CallSignature) {
+    ask (actual=>hasArguments()) out true else { conclude: correct; };
+    agg and {
+        boxing -> {
+            ask (applicable(actual, formal) == OptionalBool:`null` and forAny CallSignature unboxedRival {
+                $unboxedRival != formal and signatureCandidate(actual, $unboxedRival) and
+                applicable(actual, $unboxedRival) == OptionalBool:`true`
+            }) out true else { conclude: correct; };
+            var boxedSupplied: CallArgument = actual->hasArguments;
+            var boxedRequired: CallArgument = formal->hasArguments;
+            `fragment`:skipStrictArguments(boxedSupplied, boxedRequired) out true;
+            var argumentType: Type = boxedSupplied->hasType;
+            var parameterType: Type = boxedRequired->hasType;
+            conclude: error [
+                id = "call_unboxed_overload_preferred";
+                skill = "overload_exact_match_preferred";
+                RU.explanation = "Аргумент типа ${argumentType.name} передаётся в параметр типа ${parameterType.name} выбранного определения только через преобразование между примитивным типом и классом-обёрткой. Есть определение ${actual.name}, к которому все аргументы подходят без такого преобразования, поэтому выполняется оно.";
+                EN.explanation = "The argument of type ${argumentType.name} is passed to the parameter of type ${parameterType.name} of the selected definition only by converting between a primitive type and its wrapper class. Another definition of ${actual.name} accepts all arguments without such a conversion, so that definition runs.";
+            ];
+        };
+        narrower -> {
+            // Соперник того же этапа с более узкими параметрами, но не точное соответствие.
+            var narrowerRival: CallSignature = find CallSignature rival {
+                $rival != formal and signatureCandidate(actual, $rival) and (
+                    applicable(actual, formal) == OptionalBool:`true` ?
+                        applicable(actual, $rival) == OptionalBool:`true` :
+                        applicable(actual, $rival) != OptionalBool:`false`
+                ) and
+                applicable($rival, formal) == OptionalBool:`true` and
+                applicable(formal, $rival) != OptionalBool:`true` and
+                not (applicable(actual, $rival) == OptionalBool:`true` and applicable($rival, actual) == OptionalBool:`true`)
+            } out true else { conclude: correct; };
+            var narrowParameter: CallArgument = narrowerRival->hasArguments;
+            var wideParameter: CallArgument = formal->hasArguments;
+            `fragment`:firstConversion(narrowParameter, wideParameter) out true;
+            var wideType: Type = wideParameter->hasType;
+            conclude: error [
+                id = "call_most_specific_preferred";
+                skill = "overload_exact_match_preferred";
+                RU.explanation = "Параметр выбранного определения имеет тип ${wideType.name}. Аргументы подходят и к другому определению ${actual.name}, у которого соответствующий параметр более узкого типа: этот тип неявно приводится к ${wideType.name}. Выполняется определение с самыми узкими типами параметров.";
+                EN.explanation = "The selected definition has a parameter of type ${wideType.name}. The arguments also fit another definition of ${actual.name} whose corresponding parameter has a narrower type that converts implicitly to ${wideType.name}. The definition with the narrowest parameter types runs.";
+            ];
+        };
+        true -> {
+            // Выбор подтверждается, если было из чего выбирать: определение, к которому
+            // аргументы подходят только с упаковкой, или с более широкими параметрами.
+            ask (forAny CallSignature widerRival {
+                $widerRival != formal and signatureCandidate(actual, $widerRival) and
+                applicable(actual, $widerRival) != OptionalBool:`false` and (
+                    applicable(actual, formal) == OptionalBool:`true` and applicable(actual, $widerRival) == OptionalBool:`null` or
+                    applicable(formal, $widerRival) == OptionalBool:`true` and applicable($widerRival, formal) != OptionalBool:`true`
+                )
+            }) out true else { conclude: correct; };
+            conclude: correct [skill = "overload_exact_match_preferred";];
+        }
+        false -> { conclude: error; }
+        null -> { conclude: correct; }
     };
 }
 
@@ -1392,7 +1486,7 @@ fragment checkProcedureBinding() {
                                 out true else { conclude: correct; };
                             var suppliedType: Type = suppliedArgument->hasType;
                             var requiredType: Type = requiredArgument->hasType;
-                            ask (suppliedType == requiredType or suppliedType=>implicitlyCastsTo(requiredType)) out true else {
+                            ask (suppliedType == requiredType or suppliedType=>implicitlyCastsTo(requiredType) or suppliedType=>boxingCastsTo(requiredType)) out true else {
                                 conclude: error [
                                     id = "call_argument_type_matches";
                                     skill = "overload_matches_arguments";
@@ -1426,6 +1520,7 @@ fragment checkProcedureBinding() {
                 overriding -> { `fragment`:checkOwnerPreference(callSignature, selectedSignature); };
                 choice -> { `fragment`:confirmDefinitionChoice(callSignature, selectedSignature); };
                 exact -> { `fragment`:checkExactPreference(callSignature, selectedSignature); };
+                specific -> { `fragment`:checkMostSpecific(callSignature, selectedSignature); };
                 true, null -> { conclude: null; }
                 false -> { conclude: error; }
             };

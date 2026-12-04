@@ -120,6 +120,6 @@ uv run pyright
 Структура:
 
 - `src/` — генератор (`src/generator/`), модель ситуации, сериализация в LOQI, клиенты Meaning Tree и TPG;
-- `domain/` — домен и графы рассуждений (`main.tpg`, `findCorrect.tpg`, `domain.loqi`);
+- `domain/` — домен и графы рассуждений (`main.tpg`, `findCorrect.tpg`, `domain.loqi`; `argumentsApplicable.tpg` — применимость аргументов к перегрузке, вызывается через `subcall`);
 - `test/playground/` — playground, `test/tools/` — инструменты отладки, `test/data/` — фрагменты кода;
 - `docs/` — документация: pipeline генератора ([generator_pipeline.md](docs/generator_pipeline.md)), домен ([domain.md](docs/domain.md)), графы проверки и поиска правильного шага ([check_graph_idea.md](docs/check_graph_idea.md), [findCorrect_graph_idea.md](docs/findCorrect_graph_idea.md)).

@@ -340,6 +340,8 @@ class SemanticValue {
     obj prop bool_value: OptionalBool ;
 	obj prop used: bool;
 
+	rel hasType(Type) : {* -> 1}; // класс объекта получателя при этом выполнении вызова
+
 	rel directlyBeforeOf(SemanticValue) : linear ;
 	rel directlyAfterOf(SemanticValue) : opposite to directlyBeforeOf ;
 	rel beforeOf(SemanticValue) : transitive to directlyBeforeOf ;

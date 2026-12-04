@@ -661,10 +661,6 @@ func_def_structure:
     locale_pronoun: "it"
     identifier: true
   actions:
-    - role: name
-      opaque: false
-      identification:
-        property_path: 'declaration / name'
     - role: func_body
       kind: compound
       metadata:
@@ -685,24 +681,24 @@ func_def_structure:
 func_call_structure:
   kind: call.inline
   preorder: true  # вызов выполняется раньше действия, которое его раскрывает (условие, оператор)
-  ast_node: ['function_call', 'method_call', 'pointer_method_call']
-  metadata:
+  ast_node: ['function_call']
+  metadata: &call_metadata
     locale_trace_name: "function_call"
     locale_pronoun: "he"
     identifier: true
   actions:
     # BEGIN и END размечаются <! (-, "…") >: значения - подсказки вызовов в трассе
-    - role: BEGIN
+    - &call_begin
+      role: BEGIN
       kind: annotated
       opaque: true
-    - role: name
-      identification:
-        property_path: 'function / name'
-    - role: func
+    - &call_func
+      role: func
       # identification: func def lookup (see Python code)
       effects:
         - interruption_stop: return
-    - role: END
+    - &call_end
+      role: END
       opaque: true
       kind: annotated
       metadata:
@@ -714,15 +710,45 @@ func_call_structure:
   transitions:
     - from: BEGIN
       to: func
-      effects:
+      effects: &call_enter_effects
         - call_stack: add_frame        # при входе в функцию создаём стековый фрейм
-    - from: func
+    - &call_exit
+      from: func
       to: END
       constraints:
         interruption_mode: any  # В любом случае
       effects:
         - interruption_stop: return
         - call_stack: drop_frame       # при выходе убираем фрейм
+
+# --------------------------------
+# Вызов метода: как вызов функции, но с получателем
+# --------------------------------
+method_call_structure:
+  kind: call.inline
+  preorder: true
+  ast_node: ['method_call', 'pointer_method_call']  # у них получатель есть всегда
+  metadata: *call_metadata
+  actions:
+    - *call_begin
+    # Значения получателя несут класс объекта при каждом выполнении вызова
+    # (SemanticValue->hasType): по нему выбирается переопределение виртуального метода.
+    # Узел - сам вызов: получатель-вызов (make().f()) уже выполнен шагом охватывающего
+    # оператора, и действие на его узле раскрыло бы этот вызов повторно.
+    - role: receiver
+      kind: inline
+      opaque: false
+      identification: {}
+    - *call_func
+    - *call_end
+  transitions:
+    - from: BEGIN
+      to: receiver
+    - from: receiver
+      to: func
+      # Получатель вычисляется в кадре вызывающего, кадр открывает вход в тело.
+      effects: *call_enter_effects
+    - *call_exit
 
 # --------------------------------
 # return

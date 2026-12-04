@@ -66,6 +66,13 @@ def _name(value: object) -> str:
     return ""
 
 
+def _class_node(type_node: Node | None) -> Node | None:
+    """Тип объекта за указателем или ссылкой; не класс - None."""
+    while type_node is not None and type_node["type"] in {"pointer_type", "reference_type"}:
+        type_node = _node(type_node.get("target_type"))
+    return type_node if type_node is not None and type_node["type"] in _NAMED_TYPES else None
+
+
 type _MethodKey = tuple[str, tuple[str, ...]]
 
 
@@ -122,7 +129,7 @@ class _TypeSignatureBuilder:
             if (declaration := _node(node.get("declaration"))) is not None
             and declaration["type"] in _PROCEDURES
         }
-        self.methods: dict[str, dict[_MethodKey, tuple[bool, bool]]] = {}
+        self.methods: dict[str, dict[_MethodKey, bool]] = {}
         self.type_declarations: dict[Type, Node] = {}
 
     def _standard_type(self, node: Node) -> tuple[str, str] | None:
@@ -226,7 +233,7 @@ class _TypeSignatureBuilder:
             type_.is_abstract = (
                 declaration["type"] == "interface_declaration"
                 or "abstract" in _modifiers(declaration)
-                or any(abstract for abstract, _ in methods.values())
+                or any(methods.values())
             )
         for declaration in self.procedures:
             self._signature(declaration)
@@ -269,6 +276,7 @@ class _TypeSignatureBuilder:
                 arguments=arguments,
                 owner=owner,
                 call=construct,
+                object_class=self._object_class(_node(node.get("receiver"))),
             )
         for type_ in self.registry.types.values():
             if type_.name.startswith("const "):
@@ -347,16 +355,15 @@ class _TypeSignatureBuilder:
         self.registry.types_by_ast_id[node["id"]] = type_
         return type_
 
-    def _methods(self, type_: Type) -> dict[_MethodKey, tuple[bool, bool]]:
-        """Учесть унаследованные абстрактные и виртуальные методы при переопределении."""
+    def _methods(self, type_: Type) -> dict[_MethodKey, bool]:
+        """Абстрактность методов класса с учётом унаследованных и переопределённых."""
         if type_.name in self.methods:
             return self.methods[type_.name]
-        methods: dict[_MethodKey, tuple[bool, bool]] = {}
+        methods: dict[_MethodKey, bool] = {}
         self.methods[type_.name] = methods
         for parent in type_.parents:
-            for key, (abstract, virtual) in self._methods(parent).items():
-                previous = methods.get(key, (False, False))
-                methods[key] = abstract or previous[0], virtual or previous[1]
+            for key, abstract in self._methods(parent).items():
+                methods[key] = abstract or methods.get(key, False)
         declaration = self.type_declarations.get(type_)
         if declaration is None:
             return methods
@@ -365,16 +372,19 @@ class _TypeSignatureBuilder:
                 "type"
             ] not in {"method_declaration", "object_destructor_declaration"}:
                 continue
-            key = _method_key(procedure)
-            modifiers = _modifiers(procedure)
-            abstract = "abstract" in modifiers
-            virtual = (
-                abstract
-                or "virtual" in modifiers
-                or methods.get(key, (False, False))[1]
-            )
-            methods[key] = abstract, virtual
+            methods[_method_key(procedure)] = "abstract" in _modifiers(procedure)
         return methods
+
+    def _has_virtual_destructor(self, type_: Type) -> bool:
+        """Виртуальный деструктор у класса или предка: MT не переносит его на потомков."""
+        declaration = self.type_declarations.get(type_)
+        own = declaration is not None and any(
+            procedure["type"] == "object_destructor_declaration"
+            and procedure.get("parent_decl_id") == declaration["id"]
+            and procedure.get("is_virtual")
+            for procedure in self.procedures
+        )
+        return own or any(self._has_virtual_destructor(parent) for parent in type_.parents)
 
     def _signature(self, declaration: Node) -> None:
         """Собрать параметры и ссылки сигнатуры на владельца, результат и тело."""
@@ -416,19 +426,20 @@ class _TypeSignatureBuilder:
         modifiers = _modifiers(declaration) | _modifiers(prototype)
         if owner is None or "static" in modifiers:
             dispatch = MethodDispatchKind.STATIC
-        elif declaration["type"] == "object_constructor_declaration" or (
-            self.code.language == "java" and "private" in modifiers
-        ):
-            dispatch = MethodDispatchKind.NON_VIRTUAL
-        elif self.code.language == "c++":
-            key = _method_key(prototype)
-            dispatch = (
-                MethodDispatchKind.VIRTUAL
-                if self._methods(owner).get(key, (False, False))[1]
-                else MethodDispatchKind.NON_VIRTUAL
+        # MT вычисляет виртуальность по правилам языка: virtual/override/final в C++,
+        # все методы, кроме закрытых, в Java и Python. Вынесенное определение C++
+        # признак берёт у прототипа в классе.
+        elif declaration["type"] != "object_constructor_declaration" and (
+            declaration.get("is_virtual")
+            or prototype.get("is_virtual")
+            or (
+                declaration["type"] == "object_destructor_declaration"
+                and self._has_virtual_destructor(owner)
             )
-        else:
+        ):
             dispatch = MethodDispatchKind.VIRTUAL
+        else:
+            dispatch = MethodDispatchKind.NON_VIRTUAL
         signature = CallSignature(
             ast_id=declaration["id"],
             name=self.code.procedure_name(declaration) or "",
@@ -439,6 +450,34 @@ class _TypeSignatureBuilder:
             procedure_body=procedure_body,
         )
         self.registry.call_signatures[signature.ast_id] = signature
+
+    def _object_class(self, receiver: Node | None) -> Type | None:
+        """Класс объекта-получателя, если он одинаков при любом выполнении вызова.
+
+        Виден по коду: создание объекта (`new B().f()`), переменная, которой после
+        инициализации ничего не присваивается (`real_type` MT), и объект-значение C++,
+        класс которого всегда равен объявленному.
+        """
+        while receiver is not None and receiver["type"] == "parenthesized_expression":
+            receiver = _node(receiver.get("expression"))
+        if receiver is None:
+            return None
+        if receiver["type"] == "object_new_expression":
+            return self._type(_class_node(_node(receiver.get("target_type"))))
+        if receiver["type"] != "identifier":
+            return None
+        declarator = self.code.variable_declarator(receiver["id"])
+        if declarator is not None and declarator.get("is_effectively_constant"):
+            object_class = self._type(_class_node(_node(declarator.get("real_type"))))
+            if object_class is not None:
+                return object_class
+        declared = self.code.expression_type_node(receiver["id"])
+        if self.code.language == "c++" and declared is not None and declared["type"] not in {
+            "pointer_type",
+            "reference_type",
+        }:
+            return self._type(declared)
+        return None
 
     def _expression_type(self, node: Node | None) -> Type | None:
         """Найти тип аргумента по AST и объявлениям, не подменяя его типом параметра."""

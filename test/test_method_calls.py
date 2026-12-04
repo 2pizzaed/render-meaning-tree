@@ -44,14 +44,15 @@ def test_method_with_local_body_has_construct_signature_and_buttons(
     definition = manager.program_procedure_definition(call["id"])
     assert definition is not None and definition["type"] == "method_definition"
     construct = registry.get_construct_for(call["id"])
-    assert construct is not None and construct.rule.name == "func_call_structure"
+    assert construct is not None and construct.rule.name == "method_call_structure"
     signature = registry.call_signatures[call["id"]]
     assert signature.call is construct
     assert signature.owner is registry.types["A"]
     assert signature.arguments[0].type is registry.types["int"]
-    [action] = [a for a in construct.actions if a.rule.role == "func"]
-    assert action.ast_id == call["id"]
-    assert action.expands_to() is None
+    for role in ("receiver", "func"):
+        [action] = [a for a in construct.actions if a.rule.role == role]
+        assert action.ast_id == call["id"]
+        assert action.expands_to() is None
     buttons = extract_buttons_from_context(prepare_html_context(manager))
     assert {b["type"] for b in buttons if b["node_id"] == call["id"]} >= {
         "step-into",
@@ -59,6 +60,66 @@ def test_method_with_local_body_has_construct_signature_and_buttons(
     }
     _, loqi = registry_to_loqi(registry)
     situation = tmp_path / "methods.loqi"
+    situation.write_text(loqi, encoding="utf-8")
+    assert validate_domain_loqi(situation, "domain", tag=language.replace("c++", "cpp"))
+
+
+@pytest.mark.parametrize(
+    ("language", "code", "expected"),
+    [
+        pytest.param(
+            "java",
+            "class A { void f() {} } class B extends A { void f() {} }\n"
+            "class Main { public static void main(String[] args) {\n"
+            "  A a = new B();\n"
+            "  for (int i = 0; i < 2; i++) { a.f(); }\n"
+            "  new B().f();\n"
+            "  A c = new B(); if (args.length > 0) { c = new A(); } c.f();\n"
+            "} }",
+            # (класс объекта, число значений) по порядку вызовов: цикл по умолчанию -
+            # две итерации; класс c зависит от ветви и по коду не виден.
+            [("B", 2), ("B", 1), (None, 0)],
+            id="java",
+        ),
+        pytest.param(
+            "c++",
+            "struct A { virtual void f() {} }; struct B : A { void f() override {} };\n"
+            "int main() {\n"
+            "  B b; b.f();\n"
+            "  A* p = new B(); p->f();\n"
+            "  A& r = b; r.f();\n"
+            "  A* q = new B(); q = new A(); q->f();\n"
+            "  return 0;\n"
+            "}",
+            # Класс объекта-значения - объявленный, у ссылки r - класс b (real_type MT).
+            [("B", 1), ("B", 1), ("B", 1), (None, 0)],
+            id="cpp",
+        ),
+    ],
+)
+def test_receiver_values_carry_object_class(
+    tmp_path: Path,
+    language: SupportedProgrammingLanguage,
+    code: str,
+    expected: list[tuple[str | None, int]],
+) -> None:
+    registry = code_snippet_to_registry(code, language=language, mode="full")
+    receivers = sorted(
+        (
+            (registry.code.code_line_number_by_id(construct.ast_id) or 0, action)
+            for construct in registry.constructs.values()
+            for action in construct.action_by_role("receiver")
+        ),
+        key=lambda item: item[0],
+    )
+    actual = []
+    for _, action in receivers:
+        object_class = action.values[0].type if action.values else None
+        assert all(value.type is object_class for value in action.values)
+        actual.append((object_class.name if object_class else None, len(action.values)))
+    assert actual == expected
+    _, loqi = registry_to_loqi(registry)
+    situation = tmp_path / "receivers.loqi"
     situation.write_text(loqi, encoding="utf-8")
     assert validate_domain_loqi(situation, "domain", tag=language.replace("c++", "cpp"))
 

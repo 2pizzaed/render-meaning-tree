@@ -27,7 +27,7 @@ from src.generator.problems import (
 from src.generator.registry import SituationRegistry
 from src.generator.skills import CALL_VALUE_SKILL, collect_skills
 from src.generator.value_annotations import bind_call_end_hints, strip_value_markers
-from src.generator.value_plan import ActionKey, ValueVariant, action_key
+from src.generator.value_plan import ActionKey, ValueVariant, action_key, is_receiver
 from src.helpers.tpg.reasoning import solve_graph_full_reasoning
 from src.model.situation import Action, SemanticValue
 from src.pipeline import Pipeline
@@ -121,8 +121,7 @@ class LearningProblemClassificationPipeline(Pipeline[SituationRegistry]):
         Условию, которое ни разу не вычислялось, остаётся первое значение: пустой
         список valueFits трактовал бы как «ограничения нет».
         """
-        for key in self.variant.patterns:
-            action = self._action(key)
+        for action in (*map(self._action, self.variant.patterns), *self._receivers()):
             _trim_values(action, max(action.consumed_value_count(), 1))
 
         # BEGIN и END вызова размечены одним маркером: предупреждение одно на маркер.
@@ -202,6 +201,11 @@ class LearningProblemClassificationPipeline(Pipeline[SituationRegistry]):
             if action.consumed_value_count() >= len(action.values):
                 action.values.extend(SemanticValue(value) for value in pattern)
                 action.bind_values()
+        # Цепочка получателя рассчитана по заходам варианта по умолчанию.
+        for action in self._receivers():
+            if action.consumed_value_count() >= len(action.values):
+                action.values.append(SemanticValue(None, type=action.values[-1].type))
+                action.bind_values()
 
     def _failure_reason(self, error: Exception) -> str:
         exhausted = self._exhausted_annotation()
@@ -260,6 +264,12 @@ class LearningProblemClassificationPipeline(Pipeline[SituationRegistry]):
 
     def _annotated_actions(self) -> list[Action]:
         return [action for action in self.registry.all_actions() if action.annotation is not None]
+
+    def _receivers(self) -> list[Action]:
+        """Получатели вызовов с известным классом объекта (непустой цепочкой)."""
+        return [
+            action for action in self.registry.all_actions() if is_receiver(action) and action.values
+        ]
 
     def _action(self, key: ActionKey) -> Action:
         construct_ast_id, ast_id, role = key

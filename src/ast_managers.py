@@ -13,6 +13,7 @@ from src.types import (
     MeaningTree,
     Node,
     ScopeTable,
+    ScopeVariable,
     SourceMap,
     SupportedProgrammingLanguage,
     TokenList,
@@ -768,7 +769,27 @@ class CodeManager:
             "scoped_identifier",
         }:
             return None
+        variable, argument = self._visible_declaration(ast_id)
+        if variable is not None:
+            return variable["type_ref"]
+        if argument is not None:
+            target = argument.get("target_type")
+            return cast(Node, target) if isinstance(target, dict) else None
         name = self._scope_node_name(node)
+        for declaration in self.nodes_cache.values():
+            type_node = declaration.get("type_node")
+            if (
+                isinstance(type_node, dict)
+                and self._scope_node_name(type_node.get("name")) == name
+            ):
+                return cast(Node, type_node)
+        return None
+
+    def _visible_declaration(
+        self, ast_id: int
+    ) -> tuple[ScopeVariable | None, Node | None]:
+        """Ближайшее видимое объявление имени: переменная области видимости или параметр."""
+        name = self._scope_node_name(self.get_node_by_id(ast_id))
         scope_table = self.source_map.get(
             "origin_scope_table", self.source_map["render_scope_table"]
         )
@@ -778,7 +799,7 @@ class CodeManager:
                 if scope.get("owner_ast_id") == path.id:
                     for variable in scope["variables"]:
                         if variable.get("name") == name:
-                            return variable["type_ref"]
+                            return variable, None
             ancestor = self.get_node_by_id(path.id)
             declaration = ancestor.get("declaration") if ancestor else None
             arguments = (
@@ -789,22 +810,39 @@ class CodeManager:
             if isinstance(arguments, list):
                 for argument in arguments:
                     if isinstance(argument, dict) and argument.get("name") == name:
-                        target = argument.get("target_type")
-                        return cast(Node, target) if isinstance(target, dict) else None
+                        return None, cast(Node, argument)
             path = path.parent
         for scope in scope_table["scopes"]:
             if scope.get("parent_id") is None:
                 for variable in scope["variables"]:
                     if variable.get("name") == name:
-                        return variable["type_ref"]
-        for declaration in self.nodes_cache.values():
-            type_node = declaration.get("type_node")
-            if (
-                isinstance(type_node, dict)
-                and self._scope_node_name(type_node.get("name")) == name
-            ):
-                return cast(Node, type_node)
-        return None
+                        return variable, None
+        return None, None
+
+    def variable_declarator(self, ast_id: int) -> Node | None:
+        """Декларатор локальной или глобальной переменной, на которую ссылается имя."""
+        variable, _ = self._visible_declaration(ast_id)
+        declaration_id = (
+            variable.get("declaration", {}).get("ast_id") if variable else None
+        )
+        declaration = (
+            self.get_node_by_id(declaration_id)
+            if isinstance(declaration_id, int)
+            else None
+        )
+        declarators = declaration.get("declarators") if declaration else None
+        if not isinstance(declarators, list):
+            return None
+        name = variable.get("name") if variable else None
+        return next(
+            (
+                cast(Node, declarator)
+                for declarator in declarators
+                if isinstance(declarator, dict)
+                and self._scope_node_name(declarator.get("identifier")) == name
+            ),
+            None,
+        )
 
     @property
     def metrics(self) -> dict[str, Any]:

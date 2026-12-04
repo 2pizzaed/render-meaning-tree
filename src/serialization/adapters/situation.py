@@ -258,6 +258,8 @@ class SemanticValueAdapter:
 
     def describe(self, obj: SemanticValue, ctx: LoqiAdapterContext) -> LoqiObjectSpec:
         relationships: list[RelationshipLink] = []
+        if obj.type is not None:
+            relationships.append(ctx.relationship("hasType", _type_reference(obj.type)))
         next_value = _next_by_identity(obj.chain, obj)
         if next_value is not None:
             relationships.append(ctx.relationship("directlyBeforeOf", next_value))

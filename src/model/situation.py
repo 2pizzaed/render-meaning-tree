@@ -109,6 +109,9 @@ class CallSignature:
     return_type: Type | None = None
     procedure_body: Construct | None = None
     call: Construct | None = None
+    # Класс объекта-получателя, если он виден по коду: в LOQI попадает через значения
+    # действия receiver, а не через сигнатуру.
+    object_class: Type | None = None
 
     @property
     def required_arg_count(self) -> int:
@@ -305,6 +308,8 @@ class SemanticValue:
     bool_value: bool | None
     hint_override: str | None = None
     used: bool = False
+    # Класс объекта получателя при этом выполнении вызова метода.
+    type: Type | None = None
     owner: Action | None = None
     index: int = 0
     _chain: list[SemanticValue] | None = None

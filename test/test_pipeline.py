@@ -109,7 +109,6 @@ def test_domain_pipeline_build_construct_keeps_inline_construct_with_explicit_ac
             kind=ConstructKind.parse("call.inline"),
             ast_node="call_node",
             actions=[
-                ActionDeclaration(role="name"),
                 ActionDeclaration(role="func", kind=ActionKind.parse("compound")),
             ],
         ),

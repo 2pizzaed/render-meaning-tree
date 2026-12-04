@@ -20,7 +20,7 @@ from src.generator.helpers.call_graph import CallSite, call_graph, recursive_fun
 from src.generator.helpers.trace_features import is_function_construct
 from src.generator.registry import SituationRegistry
 from src.model.rules import StructureType
-from src.model.situation import Action, Construct
+from src.model.situation import Action, Construct, SemanticValue
 from src.types import Node
 
 logger = logging.getLogger(__name__)
@@ -268,8 +268,7 @@ def chains_for_all_entries(
     Число заходов считается при исходах, которые задают сами шаблоны. Если оно
     неизвестно или равно нулю, остаётся шаблон одного захода.
     """
-    outcomes = {index: point.outcome_of(patterns) for index, point in enumerate(points)}
-    entries = _ExecutionAnalysis(registry, points).entry_counts(outcomes)
+    entries = entry_counts(registry, points, patterns)
     chains = dict(patterns)
     for action in registry.all_actions():
         key = action_key(action)
@@ -277,6 +276,38 @@ def chains_for_all_entries(
         if key in patterns and count:
             chains[key] = patterns[key] * count
     return chains
+
+
+def entry_counts(
+    registry: SituationRegistry,
+    points: list[ChoicePoint],
+    patterns: dict[ActionKey, tuple[bool, ...]],
+) -> dict[int, int | None]:
+    """Число заходов в каждый конструкт (AST id) при исходах, которые задают шаблоны."""
+    outcomes = {index: point.outcome_of(patterns) for index, point in enumerate(points)}
+    return _ExecutionAnalysis(registry, points).entry_counts(outcomes)
+
+
+def is_receiver(action: Action) -> bool:
+    return (
+        action.rule.role == "receiver"
+        and action.parent.rule.kind.structure is StructureType.CALL
+    )
+
+
+def receiver_values(
+    registry: SituationRegistry, action: Action, entries: int | None
+) -> list[SemanticValue]:
+    """Значения получателя на все выполнения вызова: класс объекта, если он виден по коду.
+
+    При неизвестном числе выполнений значение одно, остальные догружает хук перед
+    вызовом рассуждателя (как у условий).
+    """
+    signature = registry.call_signatures.get(action.parent.ast_id)
+    object_class = signature.object_class if signature is not None else None
+    if object_class is None:
+        return []
+    return [SemanticValue(None, type=object_class) for _ in range(entries or 1)]
 
 
 class _ExecutionAnalysis:

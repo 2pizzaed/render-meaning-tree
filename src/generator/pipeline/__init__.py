@@ -41,6 +41,9 @@ from src.generator.value_plan import (
     choice_points,
     default_condition_values,
     default_patterns,
+    entry_counts,
+    is_receiver,
+    receiver_values,
 )
 from src.generator.value_plan import plan_values as build_value_plan
 from src.json_search import JSONPath
@@ -649,10 +652,16 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
 
     def assign_default_values(self) -> None:
         points = choice_points(self.registry, max_loop_iterations=self.config.max_loop_iterations)
-        chains = chains_for_all_entries(self.registry, points, default_patterns(self.registry))
+        patterns = default_patterns(self.registry)
+        chains = chains_for_all_entries(self.registry, points, patterns)
+        entries = entry_counts(self.registry, points, patterns)
         for action in (*self.registry.all_actions(), *self.registry.anonymous_actions):
             if action.annotation is not None:
                 action.values = action.annotation.semantic_values()
+            elif is_receiver(action):
+                action.values = receiver_values(
+                    self.registry, action, entries.get(action.parent.ast_id)
+                )
             else:
                 values = chains.get(action_key(action), default_condition_values(action))
                 action.values = [SemanticValue(value) for value in values]

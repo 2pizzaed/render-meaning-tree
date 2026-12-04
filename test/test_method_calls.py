@@ -127,6 +127,24 @@ def test_receiver_values_carry_object_class(
 @pytest.mark.parametrize(
     ("language", "code"),
     [
+        ("java", "class A { void f() {} void run(A a) { a.f(); } }"),
+        ("c++", "struct A { void f() {} }; void run(A* a) { a->f(); }"),
+        ("python", "class A:\n def f(self):\n  pass\ndef run(a: A):\n a.f()\n"),
+    ],
+)
+def test_method_call_statement_is_call_statement(
+    language: SupportedProgrammingLanguage, code: str
+) -> None:
+    # Иначе оператор остаётся шагом студента, а кнопки у него нет: вопрос не экспортируется.
+    registry = code_snippet_to_registry(code, language=language, mode="full")
+    [statement] = registry.code.ast.find_paths_by_type("expression_statement")
+    construct = registry.get_construct_for(statement.id)
+    assert construct is not None and construct.rule.name == "call_statement_structure"
+
+
+@pytest.mark.parametrize(
+    ("language", "code"),
+    [
         (
             "java",
             "class A { int f(int x) {return x;} } abstract class B { abstract int f(int x); } class Main { int run(B b) {return b.f(1);} }",

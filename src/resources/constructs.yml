@@ -935,10 +935,14 @@ call_statement_structure:
   preorder: false
   ast_node:
     query:
-      - type: expression_statement
-        equals:
-          path: "expression / type"
-          value: function_call
+      # Без проверки типа вызова правило не точнее inline_compound_atom_structure.
+      - or:
+          - type: expression_statement
+            equals: {path: "expression / type", value: function_call}
+          - type: expression_statement
+            equals: {path: "expression / type", value: method_call}
+          - type: expression_statement
+            equals: {path: "expression / type", value: pointer_method_call}
       - type: expression_statement
         calls_program_procedure: "expression"
   actions:

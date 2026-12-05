@@ -583,14 +583,7 @@ fragment classifyAction(N: ConcreteAction) {
     ask (N->derivedFrom.role == "func" and N->belongsTo->derivedFrom.structure_type == StructureType:call) out false else {
         var called: ConcreteConstruct = N->belongsTo;
         var boundDefinition: ConcreteConstruct = called;
-        // Фрагмент - ветвь агрегации: продолжение строится один раз, а не на каждый
-        // conclude: null фрагмента. Сбой фрагмента помечается исключением и здесь:
-        // subcall_mut из main распознаёт его только по последнему выводу трассы.
-        agg and {
-            binding -> { `fragment`:resolveCall(called, boundDefinition, L); };
-            null -> out;
-            false -> { conclude: error [exception = true; exceptionName = "CallResolutionFailed";]; }
-        };
+        `fragment`:resolveCall(called, boundDefinition, L) out null;
         `fragment`:unfoldNewConstruct(boundDefinition);
     };
     // если действие является непрозрачным
@@ -755,12 +748,7 @@ tpg CtrlFlow_findCorrect(S: TraceState, P: TraceAct) {
                 });
             };
 
-            // Ветвь агрегации, как у resolveCall в classifyAction: продолжение строится один раз.
-            agg and {
-                lastTraced -> { `fragment`:findLastTracedAction(L); };
-                null -> out;
-                false -> { conclude: error [exception = true; exceptionName = "LastTracedActionFailed";]; }
-            };
+            `fragment`:findLastTracedAction(L) out null;
         
             // Ищем переход из роли последнего действия. condition_value — фильтр (valueFits),
             // ранжирование только по прерыванию: переход под текущий режим важнее any/без ограничений.

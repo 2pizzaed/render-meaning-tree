@@ -1560,13 +1560,7 @@ tpg CtrlFlow_check(S: TraceState, P: TraceAct, A: ConcreteAction, V: SemanticVal
             EN.explanation = "The ${Program} has already finished, so the ${A} will not be executed anymore." ;
         ];
     };
-    // Трюк: Фрагмент - ветвь агрегации: его выходы null сходятся в один узел, и продолжение
-    // строится один раз (out null скопировал бы его на каждый conclude: null фрагмента).
-    agg and {
-        binding -> { `fragment`:checkProcedureBinding(); };
-        null -> out;
-        false -> { conclude: error; }
-    };
+    `fragment`:checkProcedureBinding() out null;
     // Сначала проверяем экземпляр вызова независимо от выбранного места A.
     ask (V != obj:NoValue and V.used) out false else {
         conclude: error [

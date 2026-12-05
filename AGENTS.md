@@ -42,6 +42,7 @@ When checking existing TPG behavior on a snippet outside the test cases, analyze
 - `uv run pytest` - run the test suite without playground e2e; prefer specific relevant test files for focused changes.
 - `uv run pytest -n 4` (same as `make test`) - run the same tests in parallel; use it for full-suite runs.
 - `uv run pytest -m e2e` - run the excluded playground e2e checks.
+- Do not add `-q` to pytest: `addopts` in `pyproject.toml` already sets `-q`, and a second one (`-qq`) drops the final `N passed, M failed` line, so the result cannot be read without a rerun. Take the end of the output (`... 2>&1 | tail -n 40`): the summary and the failed tests come last, after the test prints that `-s` lets through.
 - `uv run ruff check .` - lint Python code and import ordering.
 - `uv run pyright` - type-check Python code.
 - `uv run find-correct-trace-actions` - inspect the sequence of actions produced by the `findCorrect` reasoning flow for a code snippet.

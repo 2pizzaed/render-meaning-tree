@@ -427,8 +427,8 @@ def has_overload_exact_match_preferred(
 ) -> bool:
     """A typed call is bound while another overload accepts as many arguments.
 
-    The bound overload must be preferred over the other one: an exact match, no
-    boxing, or narrower parameters (JLS 15.12.2). Conversions between built-in
+    The bound overload must be preferred over the other one: an exact match or
+    narrower parameters. Conversions between built-in
     types are declared in the language tag, so the competing overload is
     approximated by arity; TPG confirms the skill only when that overload loses.
     """

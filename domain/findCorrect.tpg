@@ -23,8 +23,8 @@ lambda argumentFits(actual: CallArgument, formal: CallArgument) =
     actual->hasType == formal->hasType or
     actual->hasType=>implicitlyCastsTo(formal->hasType);
 
-// Применимость аргументов first к параметрам second: OptionalBool:true - без упаковки,
-// null - с упаковкой или распаковкой; для двух определений - first не шире second.
+// Применимость аргументов first к параметрам second; для двух определений - first не
+// шире second.
 lambda applicable(first: CallSignature, second: CallSignature) =
     subcall("argumentsApplicable", first, second);
 
@@ -96,10 +96,8 @@ fragment findMoreSpecificOwner(actual: CallSignature, formal: CallSignature, pre
 }
 
 
-// Выбор перегрузки по этапам JLS 15.12.2. Сначала точное соответствие типов; затем
-// определения, к которым аргументы подходят без упаковки, и только если таких нет -
-// с упаковкой. На этапе выбирается наиболее специфичное определение: его параметры
-// не шире параметров любого другого применимого на этом этапе определения.
+// Выбор перегрузки: сначала точное соответствие типов; затем наиболее специфичное
+// применимое определение: его параметры не шире параметров любого другого применимого.
 // Точное соответствие - частный случай наиболее специфичного, но проверяется первым:
 // в C++ приведения числовых типов взаимны, и специфичность их не различает.
 // mutex требует единственного подходящего определения, а не первого в файле.
@@ -125,52 +123,29 @@ fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct, rec
             conclude: null;
         }
         false, null -> {
-            // Без упаковки: применимое определение, параметры которого не шире параметров
-            // любого другого определения, применимого без упаковки.
+            // Применимое определение, параметры которого не шире параметров любого
+            // другого применимого определения.
             cycle mutex (
-                signatureCandidate(actualSignature, $strict) and
-                applicable(actualSignature, $strict) == OptionalBool:`true` and
-                not forAny CallSignature strictRival {
-                    $strictRival != $strict and signatureCandidate(actualSignature, $strictRival) and
-                    applicable(actualSignature, $strictRival) == OptionalBool:`true` and
-                    applicable($strict, $strictRival) != OptionalBool:`true`
+                signatureCandidate(actualSignature, $compatible) and
+                applicable(actualSignature, $compatible) == OptionalBool:`true` and
+                not forAny CallSignature rival {
+                    $rival != $compatible and signatureCandidate(actualSignature, $rival) and
+                    applicable(actualSignature, $rival) == OptionalBool:`true` and
+                    applicable($compatible, $rival) != OptionalBool:`true`
                 }
-            ) with CallSignature strict {
+            ) with CallSignature compatible {
                 body -> {
-                    var strictOwner: CallSignature = strict;
-                    `fragment`:findMoreSpecificOwner(actualSignature, strict, strictOwner) out null;
-                    ask (strictOwner == strict) out true else { conclude: null; };
-                    conclude: true with (boundSignature = strict);
+                    var compatibleOwner: CallSignature = compatible;
+                    `fragment`:findMoreSpecificOwner(actualSignature, compatible, compatibleOwner) out null;
+                    ask (compatibleOwner == compatible) out true else { conclude: null; };
+                    conclude: true with (boundSignature = compatible);
                 }
                 true -> {
                     eval(definition = executedBody(boundSignature, receiverAct));
                     conclude: null;
                 }
                 false, null -> {
-                    // Без упаковки применимых нет: то же среди всех применимых определений.
-                    cycle mutex (
-                        signatureCandidate(actualSignature, $loose) and
-                        applicable(actualSignature, $loose) != OptionalBool:`false` and
-                        not forAny CallSignature looseRival {
-                            $looseRival != $loose and signatureCandidate(actualSignature, $looseRival) and
-                            applicable(actualSignature, $looseRival) != OptionalBool:`false` and
-                            applicable($loose, $looseRival) != OptionalBool:`true`
-                        }
-                    ) with CallSignature loose {
-                        body -> {
-                            var looseOwner: CallSignature = loose;
-                            `fragment`:findMoreSpecificOwner(actualSignature, loose, looseOwner) out null;
-                            ask (looseOwner == loose) out true else { conclude: null; };
-                            conclude: true with (boundSignature = loose);
-                        }
-                        true -> {
-                            eval(definition = executedBody(boundSignature, receiverAct));
-                            conclude: null;
-                        }
-                        false, null -> {
-                            conclude: error [exception = true; exceptionName = "AmbiguousOrMissingProcedure";];
-                        }
-                    };
+                    conclude: error [exception = true; exceptionName = "AmbiguousOrMissingProcedure";];
                 }
             };
         }

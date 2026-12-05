@@ -13,7 +13,7 @@ from typing import Self, cast
 from src.ast_managers import CodeManager, NodePathElement, ast_type_name
 from src.generator.automaton import ConstructTransitionAutomaton
 from src.generator.evaluation_order import unordered_member_steps
-from src.generator.exceptions import ValueAnnotationError
+from src.generator.exceptions import BoxingNotSupportedError, ValueAnnotationError
 from src.generator.fragment import (
     cyclomatic_complexity,
     first_code_line,
@@ -433,7 +433,10 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
 
     def generate_types_and_signatures(self) -> None:
         """Собрать пользовательские типы и сигнатуры объявлений из AST."""
-        generate_types_and_signatures(self.registry)
+        try:
+            generate_types_and_signatures(self.registry)
+        except BoxingNotSupportedError as error:
+            self.terminate(str(error))
 
     def _fill_construct_actions(self, construct: Construct) -> None:
         automaton = ConstructTransitionAutomaton(construct.rule)

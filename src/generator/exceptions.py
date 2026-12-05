@@ -1,6 +1,10 @@
 """Исключения генератора задач."""
 
 
+class BoxingNotSupportedError(ValueError):
+    """Вызов смешивает примитив и его обёртку: боксинг не моделируется."""
+
+
 class ConstructAutomatonValidationError(ValueError):
     pass
 

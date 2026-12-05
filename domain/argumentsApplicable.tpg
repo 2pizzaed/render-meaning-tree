@@ -1,6 +1,5 @@
-// Подходят ли аргументы actual к параметрам formal при вызове (JLS 15.12.2):
-// true — все подходят без упаковки и распаковки, null — некоторым нужна упаковка или
-// распаковка, false — не подходят. Сравнивает пары по порядку до последнего аргумента.
+// Подходят ли аргументы actual к параметрам formal при вызове: true - все подходят,
+// false - не подходят. Сравнивает пары по порядку до последнего аргумента.
 // С параметрами другого определения в роли actual отвечает на вопрос о специфичности:
 // true, если ни один параметр actual не шире соответствующего параметра formal.
 // Вызывается через subcall: отдельный граф не копируется в каждое место вызова.
@@ -9,9 +8,6 @@ lambda argumentFits(actual: CallArgument, formal: CallArgument) =
     not actual=>hasType() or not formal=>hasType() or
     actual->hasType == formal->hasType or
     actual->hasType=>implicitlyCastsTo(formal->hasType);
-
-lambda argumentFitsLoose(actual: CallArgument, formal: CallArgument) =
-    argumentFits(actual, formal) or actual->hasType=>boxingCastsTo(formal->hasType);
 
 tpg argumentsApplicable(actual: CallSignature, formal: CallSignature) {
     ask (actual=>hasArguments()) out true else { conclude: true; };
@@ -27,18 +23,6 @@ tpg argumentsApplicable(actual: CallSignature, formal: CallSignature) {
         }
         true, false, null -> out;
     };
-    ask (argumentFits(actualArg, formalArg) and not actualArg=>directlyBeforeOf()) out false else { conclude: true; };
-    // Первая пара, которой нужна упаковка или распаковка; дальше - нестрогий контекст.
-    while (argumentFitsLoose(actualArg, formalArg) and actualArg=>directlyBeforeOf() and formalArg=>directlyBeforeOf()) {
-        body -> {
-            eval({
-                actualArg = actualArg->directlyBeforeOf;
-                formalArg = formalArg->directlyBeforeOf;
-            });
-            conclude: null;
-        }
-        true, false, null -> out;
-    };
-    ask (argumentFitsLoose(actualArg, formalArg) and not actualArg=>directlyBeforeOf()) out true else { conclude: false; };
-    conclude: null;
+    ask (argumentFits(actualArg, formalArg) and not actualArg=>directlyBeforeOf()) out true else { conclude: false; };
+    conclude: true;
 }

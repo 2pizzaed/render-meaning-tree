@@ -73,14 +73,20 @@ _CPP_ARITHMETIC = frozenset(
 _BUILTIN_CASTS: dict[SupportedProgrammingLanguage, dict[str, frozenset[str]]] = {
     "c++": {source: _CPP_ARITHMETIC - {source} for source in _CPP_ARITHMETIC},
     "java": {
+        "type_bool": frozenset({"type_object"}),
         "type_byte": frozenset(
-            {"type_short", "type_int", "type_long", "type_float", "type_double"}
+            {"type_short", "type_int", "type_long", "type_float", "type_double", "type_object"}
         ),
-        "type_short": frozenset({"type_int", "type_long", "type_float", "type_double"}),
-        "type_char": frozenset({"type_int", "type_long", "type_float", "type_double"}),
-        "type_int": frozenset({"type_long", "type_float", "type_double"}),
-        "type_long": frozenset({"type_float", "type_double"}),
-        "type_float": frozenset({"type_double"}),
+        "type_short": frozenset(
+            {"type_int", "type_long", "type_float", "type_double", "type_object"}
+        ),
+        "type_char": frozenset(
+            {"type_int", "type_long", "type_float", "type_double", "type_object"}
+        ),
+        "type_int": frozenset({"type_long", "type_float", "type_double", "type_object"}),
+        "type_long": frozenset({"type_float", "type_double", "type_object"}),
+        "type_float": frozenset({"type_double", "type_object"}),
+        "type_double": frozenset({"type_object"}),
         "type_string": frozenset({"type_object"}),
         **{
             "type_" + suffix: frozenset({"type_object"})

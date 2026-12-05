@@ -131,6 +131,45 @@ def test_java_boxed_types_reference_wrapper_tag_objects() -> None:
     assert registry.types["Integer"].kind is TypeKind.REFERENCE
 
 
+@pytest.mark.parametrize(
+    "overloads",
+    [
+        "static int f(Integer x) {return 0;}",
+        "static int f(int x) {return 0;} static int f(Integer x) {return 0;}",
+    ],
+)
+def test_java_call_mixing_primitive_and_wrapper_is_rejected(overloads: str) -> None:
+    with pytest.raises(ValueError, match="боксинг не поддерживается"):
+        code_snippet_to_registry(
+            f"class Main {{ {overloads} public static void main(String[] args) {{ f(1); }} }}",
+            language="java",
+            mode="full",
+        )
+
+
+@pytest.mark.parametrize(
+    "definitions",
+    ["static int f(Object x) {return 0;}", "static int f(long x) {return 0;} static int f(Object x) {return 0;}"],
+)
+def test_java_call_of_primitive_with_object_parameter_is_accepted(definitions: str) -> None:
+    registry = code_snippet_to_registry(
+        f"class Main {{ {definitions} public static void main(String[] args) {{ f(1); }} }}",
+        language="java",
+        mode="full",
+    )
+    assert any(s.name == "f" and s.call is not None for s in registry.call_signatures.values())
+
+
+def test_java_call_with_wrappers_only_is_accepted() -> None:
+    registry = code_snippet_to_registry(
+        "class Main { static int f(Integer x) {return 0;} "
+        "public static void main(String[] args) { Integer v = 2; f(v); } }",
+        language="java",
+        mode="full",
+    )
+    assert any(s.name == "f" and s.call is not None for s in registry.call_signatures.values())
+
+
 def test_java_types_and_signatures_are_built_from_ast() -> None:
     registry = code_snippet_to_registry(
         """

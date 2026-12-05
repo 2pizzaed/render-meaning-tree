@@ -408,17 +408,14 @@ def test_find_correct_enters_override_of_object_class(
 @pytest.mark.parametrize(
     ("overloads", "argument"),
     [
-        # Этап без упаковки важнее более узкого параметра с упаковкой.
-        ("static int f(long x) {return 0;} static int f(Integer x) {return 0;}", "1"),
-        # Только с упаковкой: наиболее специфичный параметр.
-        ("static int f(Integer x) {return 0;} static int f(Object x) {return 0;}", "1"),
-        # Без упаковки: наиболее специфичное расширение.
+        # Наиболее специфичное расширение.
         ("static int f(long x) {return 0;} static int f(double x) {return 0;}", "1"),
         ("static int f(A x) {return 0;} static int f(Object x) {return 0;}", "new B()"),
-        # Строгое приведение Integer -> Object важнее распаковки.
-        ("static int f(int x) {return 0;} static int f(Object x) {return 0;}", "v"),
-        # Распаковка с расширением: int уже long.
-        ("static int f(long x) {return 0;} static int f(int x) {return 0;}", "v"),
+        # Расширение примитива уже приведения к Object.
+        ("static int f(long x) {return 0;} static int f(Object x) {return 0;}", "1"),
+        ("static int f(Object x) {return 0;}", "1"),
+        # Точное соответствие уже расширения.
+        ("static int f(long x) {return 0;} static int f(int x) {return 0;}", "1"),
     ],
 )
 def test_find_correct_chooses_overload_like_meaning_tree(
@@ -517,9 +514,7 @@ def test_main_explains_selected_overload(
 @pytest.mark.parametrize(
     ("overloads", "selected_type", "diagnostic", "explained"),
     [
-        ("long|Integer", "Integer", "call_unboxed_overload_preferred", "типа int передаётся в параметр типа Integer"),
         ("long|double", "double", "call_most_specific_preferred", "имеет тип double"),
-        ("Integer|Object", "Object", "call_most_specific_preferred", "имеет тип Object"),
     ],
 )
 def test_main_explains_most_specific_overload(
@@ -982,14 +977,6 @@ def _advance_to_call(tmp_path: Path, registry: SituationRegistry, actual: CallSi
         ),
         (
             (
-                "class Main { static int f(long x) {return 0;} static int f(Integer x) {return 0;} "
-                "public static void main(String[] args) {f(1);} }"
-            ),
-            True,
-            {"overload_matches_arguments", "overload_exact_match_preferred"},
-        ),
-        (
-            (
                 "class Main { static int f(long x) {return 0;} static int f(double x) {return 0;} "
                 "public static void main(String[] args) {f(1);} }"
             ),
@@ -1008,7 +995,6 @@ def _advance_to_call(tmp_path: Path, registry: SituationRegistry, actual: CallSi
         "override",
         "inherited",
         "inherited_overload",
-        "unboxed_over_boxing",
         "most_specific",
     ],
 )

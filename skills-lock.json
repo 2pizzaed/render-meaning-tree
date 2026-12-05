@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "meaning-tree": {
+      "commit": "31c239797deca6c6707f5d3f07b300d541508f04",
+      "computedHash": "2af424e4498dcf767ca2f11faeb0baa28831bd4eaac62cf871410f9a72f8b5aa",
+      "skillPath": ".agents/skills/meaning-tree/SKILL.md",
+      "source": "2pizzaed/meaning_tree",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

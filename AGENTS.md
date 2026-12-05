@@ -53,6 +53,8 @@ When checking existing TPG behavior on a snippet outside the test cases, analyze
 - `uv run annotate-trace` - run a Python snippet and print it with `<! … >` value markers built from its real execution trace (`test/tools/annotate_trace.py`).
 - `uv run tree-loqi-to-xml` - convert a TPG/LOQI tree file to XML for syntax and build diagnostics.
 
+Test runs are slow: the full suite has 800+ tests and takes about 2–5 minutes even in parallel. Before running tests, decide whether they are needed at all. If you can say with sufficient confidence that the change breaks nothing (documentation, state notes, comments, a change already covered by a test run in this session), do not rerun them. Otherwise run only the tests that exercise the changed code, and run the full suite only when the change is broad.
+
 Run only the checks that are required by the task and the risk of the change. For small, local edits, prefer the narrowest relevant test, script, or validator instead of the full suite. If a change is broad, touches shared behavior, or affects core generation or reasoning paths, run the relevant test file; for large or cross-cutting changes, run `uv run pytest`.
 
 When changing Python code, run `ruff` and `pyright` when feasible, especially for non-trivial edits. When changing reasoning or domain behavior, also run the narrow script or validator that exercises the affected graph, LOQI file, or construct.

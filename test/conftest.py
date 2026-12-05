@@ -32,6 +32,15 @@ def _slow_backend_message(toolchains: list[str]) -> str:
 def _check_toolchain_backend(config: pytest.Config) -> None:
     toolchains = toolchains_without_rpc()
     config.stash[SLOW_BACKEND_TOOLCHAINS_KEY] = toolchains
+    workers = getattr(config.option, "numprocesses", None)  # -n N / -n auto из pytest-xdist
+    if toolchains and workers:
+        # Без RPC каждый воркер запускает новую JVM на каждый вызов тулчейна.
+        raise pytest.UsageError(
+            f"parallel run (-n {workers}) requires the RPC backend, but the toolchain is not "
+            f"using it (CLI: {', '.join(toolchains)}). Start the RPC server "
+            "(bash rpc_server.sh start; TOOLCHAIN_BACKEND=auto or rpc and "
+            "JSON_RPC_TOOLCHAIN_SERVER in .env) and run the tests again."
+        )
     if toolchains:
         # Попадает в warnings summary в конце прогона; с -W error::...SlowToolchainBackendWarning
         # прогон сразу прерывается.

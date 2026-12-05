@@ -53,8 +53,7 @@ def call(route: str, method: str, params: dict[str, Any], *, timeout: float = DE
     except httpx.ConnectError as exc:
         raise RpcError(
             f"Could not connect to the toolchain RPC server at {url}.\n"
-            f"  Start it with:  ./rpc_server.sh start\n"
-            f"  Or switch to CLI mode:  set TOOLCHAIN_BACKEND=cli in .env (not recommended, slower)\n"
+            f"  Start it with:  bash rpc_server.sh start\n"
             f"  Connection error: {exc}"
         ) from exc
     except httpx.HTTPError as exc:

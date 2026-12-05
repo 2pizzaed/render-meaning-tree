@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
+from src.exceptions import RpcError
 from src.meaning_tree import rpc as meaning_tree_rpc
 from src.meaning_tree.cli import _parse_source_map, convert, generate, to_tokens
-from src.toolchain_rpc import RpcError
 
 
 def test_convert_supports_skip_errors_and_project_context(monkeypatch) -> None:

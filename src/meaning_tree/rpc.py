@@ -11,7 +11,7 @@ import logging
 from pathlib import Path
 from typing import Any, cast
 
-from src.toolchain_rpc import RpcError
+from src.exceptions import RpcError
 from src.toolchain_rpc import call as _rpc_call
 from src.types import (
     JSON,

@@ -20,6 +20,8 @@ import json
 import re
 from dataclasses import dataclass
 
+from src.generator.exceptions import ValueMarkerSyntaxError
+
 # Комментарий, похожий на маркер; содержимое проверяется отдельно, чтобы опечатка
 # в маркере давала ошибку, а не превращала его в обычный комментарий.
 _MARKER_RE = re.compile(r"^\s*<!.*>\s*$", re.DOTALL)
@@ -30,10 +32,6 @@ _TOKEN_RE = re.compile(
     r'\s*(?:(?P<punct>[(),])|(?P<flag>[TF]\b|-)|(?P<string>"(?:[^"\\]|\\.)*"))'
 )
 _FLAG_VALUES: dict[str, bool | None] = {"T": True, "F": False, "-": None}
-
-
-class ValueMarkerSyntaxError(ValueError):
-    """Содержимое маркера не соответствует синтаксису; сообщение - причина."""
 
 
 @dataclass(frozen=True, slots=True)

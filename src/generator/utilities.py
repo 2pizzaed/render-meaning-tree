@@ -7,10 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from src.ast_managers import CodeManager, prepare_code
-from src.generator.compprehension_serializer import (
-    QuestionTemplateError,
-    problem_to_question_template,
-)
+from src.generator.compprehension_serializer import problem_to_question_template
+from src.generator.exceptions import QuestionTemplateError
 from src.generator.pipeline import LearningProblemGeneratorPipeline
 from src.generator.problems import (
     DEFAULT_SEED,

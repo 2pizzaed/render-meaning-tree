@@ -2,7 +2,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from src.generator.problems import BudgetExhausted, ReasonerBudget
+from src.generator.exceptions import BudgetExhausted
+from src.generator.problems import ReasonerBudget
 from src.helpers.tpg import reasoning
 
 

@@ -9,12 +9,12 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from src.env import TPG_CLI_DEBUG_ENV_VAR, env_flag
+from src.tpg_domain.exceptions import ReasoningCallError
 
 from .models import (
     DiscoverTreeResult,
     DomainBuildMethod,
     ExpressionQueryResult,
-    ReasoningCallError,
     ReasoningResult,
     TpgProject,
     _format_human_value,

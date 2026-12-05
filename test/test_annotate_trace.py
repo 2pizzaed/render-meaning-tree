@@ -5,7 +5,8 @@ import pytest
 
 from src.generator.problems import ProblemGenerationConfig
 from src.generator.utilities import code_snippet_to_problems
-from test.tools.annotate_trace import AnnotateTraceError, annotate
+from test.tools.annotate_trace import annotate
+from test.tools.exceptions import AnnotateTraceError
 
 
 def _annotate(code: str, **kwargs: float) -> str:

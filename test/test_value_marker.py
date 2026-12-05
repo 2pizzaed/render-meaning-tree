@@ -1,10 +1,10 @@
 import pytest
 
+from src.generator.exceptions import ValueMarkerSyntaxError
 from src.generator.value_marker import (
     CallTarget,
     Marker,
     MarkerValue,
-    ValueMarkerSyntaxError,
     format_value_marker,
     parse_value_markers,
 )

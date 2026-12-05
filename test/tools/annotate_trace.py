@@ -34,6 +34,7 @@ from src.generator.value_marker import (
     format_value_marker,
     is_value_marker,
 )
+from test.tools.exceptions import AnnotateTraceError
 from test.tools.trace_runner import (
     call_key,
     callee_name,
@@ -50,10 +51,6 @@ _RUNNER = Path(__file__).with_name("trace_runner.py")
 _DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 logger = logging.getLogger(__name__)
-
-
-class AnnotateTraceError(ValueError):
-    """Сниппет нельзя разметить; сообщение готово для вывода."""
 
 
 def annotate(

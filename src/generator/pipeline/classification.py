@@ -17,8 +17,8 @@ import tempfile
 from pathlib import Path
 
 from src.generator.concepts import collect_concepts
+from src.generator.exceptions import BudgetExhausted, TraceTooLong
 from src.generator.problems import (
-    BudgetExhausted,
     LearningProblem,
     ProblemGenerationConfig,
     ProblemMetrics,
@@ -34,10 +34,6 @@ from src.pipeline import Pipeline
 from src.tpg_domain import ReasoningCallError
 
 logger = logging.getLogger(__name__)
-
-
-class TraceTooLong(Exception):
-    """Трасса уже длиннее N_max: дальнейшие вызовы рассуждателя бесполезны."""
 
 
 class LearningProblemClassificationPipeline(Pipeline[SituationRegistry]):

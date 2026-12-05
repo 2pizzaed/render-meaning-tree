@@ -18,11 +18,11 @@ from dataclasses import replace
 
 from src.ast_managers import CodeManager, NodePathElement
 from src.coderenderer.entities import RendererEntity, Token
+from src.generator.exceptions import ValueAnnotationError, ValueMarkerSyntaxError
 from src.generator.registry import SituationRegistry
 from src.generator.value_marker import (
     CallTarget,
     Marker,
-    ValueMarkerSyntaxError,
     format_value_marker,
     is_value_marker,
     parse_value_markers,
@@ -43,10 +43,6 @@ _BODY_FIELDS = frozenset({"body", "elseBranch", "statements"})
 # строки MT отдаёт самому узлу конструкции; у остальных такая строка - строка тела
 # (например, ``if (a) x = 1; // …``).
 _TRAILING_CONDITION_TYPES = frozenset({"do_while_loop"})
-
-
-class ValueAnnotationError(ValueError):
-    """Ошибка разметки; сообщение готово для лога."""
 
 
 def is_value_marker_token(entity: RendererEntity) -> bool:

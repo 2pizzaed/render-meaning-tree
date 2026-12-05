@@ -12,14 +12,15 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
-from src.toolchain_rpc import RpcError, dir_source, file_source
+from src.exceptions import RpcError
 from src.toolchain_rpc import call as _rpc_call
+from src.toolchain_rpc import dir_source, file_source
+from src.tpg_domain.exceptions import ReasoningCallError
 
 from .models import (
     DiscoverTreeResult,
     DomainBuildMethod,
     ExpressionQueryResult,
-    ReasoningCallError,
     ReasoningResult,
     TreeNode,
     _format_human_value,

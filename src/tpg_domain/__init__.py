@@ -7,13 +7,13 @@ shared data model lives in :mod:`src.tpg_domain.models`. All three stay importab
 """
 
 from src.env import TPG_BACKEND_ENV_VAR, select_backend
+from src.tpg_domain.exceptions import ReasoningCallError
 
 from . import cli
 from .models import (
     DiscoverTreeResult,
     DomainBuildMethod,
     ExpressionQueryResult,
-    ReasoningCallError,
     ReasoningException,
     ReasoningResult,
     ReasoningTrace,

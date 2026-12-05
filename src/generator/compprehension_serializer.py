@@ -23,6 +23,7 @@ from typing import Any
 
 from src.ast_managers import CodeManager
 from src.generator.concepts import CONCEPTS, PARTIAL_TRACE_CONCEPT
+from src.generator.exceptions import QuestionTemplateError
 from src.generator.helpers.call_values import has_call_values
 from src.generator.helpers.ui_trace import resolve_button_action
 from src.generator.problems import (
@@ -66,10 +67,6 @@ DEFAULT_OPTIONS = GenerationOptions()
 # Символы, недопустимые в именах файлов, и всё, кроме букв, цифр, «-», «_», «.» и пробела.
 _FORBIDDEN_NAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _NON_NAME_CHARS = re.compile(r"[^A-Za-z0-9\-._ ]+")
-
-
-class QuestionTemplateError(Exception):
-    """Задачу нельзя упаковать в вопрос; сообщение - причина для лога."""
 
 
 def problem_to_question_template(

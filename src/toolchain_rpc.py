@@ -18,6 +18,7 @@ from typing import Any
 import httpx
 
 from src.env import toolchain_access_secret, toolchain_local_files, toolchain_server_url
+from src.exceptions import RpcError
 
 logger = logging.getLogger(__name__)
 
@@ -31,15 +32,6 @@ _id_counter = itertools.count(1)
 
 _client: httpx.Client | None = None
 _client_lock = threading.Lock()
-
-
-class RpcError(Exception):
-    """Raised when the server returns a JSON-RPC error or the call cannot be completed."""
-
-    def __init__(self, message: str, *, code: int | None = None, data: Any = None) -> None:
-        super().__init__(message)
-        self.code = code
-        self.data = data
 
 
 def call(route: str, method: str, params: dict[str, Any], *, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> Any:

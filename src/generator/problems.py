@@ -13,16 +13,14 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Self
 
+from src.generator.exceptions import BudgetExhausted
+
 if TYPE_CHECKING:
     from src.generator.registry import SituationRegistry
     from src.generator.value_plan import ActionKey
 
 DEFAULT_SEED = 1806
 DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[2] / "domain"
-
-
-class BudgetExhausted(Exception):
-    """Вызовы рассуждателя или время на фрагмент кончились; сообщение - причина для лога."""
 
 
 @dataclass

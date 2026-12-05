@@ -25,13 +25,15 @@ from src.model.rules import (
 from src.model.situation import Action, Construct, SemanticValue, TraceAct, TraceState
 from src.serialization.adapters.rules import build_rules_loqi_adapters
 from src.serialization.adapters.situation import build_situation_loqi_adapters
+from src.serialization.exceptions import (
+    LoqiAdapterNotFoundError,
+    LoqiSerializationError,
+)
 from src.serialization.loqi import (
     LoqiAdapter,
     LoqiAdapterContext,
-    LoqiAdapterNotFoundError,
     LoqiObjectSpec,
     LoqiRenderIndex,
-    LoqiSerializationError,
     LoqiSerializer,
     LoqiVariableAssignment,
     serialize_loqi,

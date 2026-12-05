@@ -12,7 +12,7 @@ import pytest
 
 from src.ast_managers import prepare_code
 from src.coderenderer.html import extract_buttons_from_context, prepare_html_context
-from src.generator.compprehension_serializer import QuestionTemplateError
+from src.generator.exceptions import QuestionTemplateError
 from src.generator.pipeline import LearningProblemGeneratorPipeline
 from src.generator.problems import GenerationOptions
 from src.generator.registry import SituationRegistry

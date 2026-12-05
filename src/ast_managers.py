@@ -6,6 +6,7 @@ from typing import Any, Literal, Protocol, cast, runtime_checkable
 
 from src.coderenderer.colors import colorize_token
 from src.coderenderer.entities import RendererEntity, Token
+from src.exceptions import SkipStreamIterationException
 from src.meaning_tree import convert, node_hierarchy, to_tokens
 from src.types import (
     CALL_NODE_TYPES,
@@ -356,10 +357,6 @@ def _node_path_depth(node: NodePathElement) -> int:
         depth += 1
         current = current.parent
     return depth
-
-
-class SkipStreamIterationException(Exception):
-    pass
 
 
 class TokenCursor:

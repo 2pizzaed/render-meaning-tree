@@ -15,10 +15,8 @@ from src.ast_managers import prepare_code
 from src.cli.find_correct_trace_actions import solve_correct_trace
 from src.coderenderer.html import extract_buttons_from_context, prepare_html_context
 from src.dot import render_dot_svg
-from src.generator.compprehension_serializer import (
-    QuestionTemplateError,
-    problem_to_question_template,
-)
+from src.generator.compprehension_serializer import problem_to_question_template
+from src.generator.exceptions import QuestionTemplateError
 from src.generator.helpers.actions import resolve_trace_steps
 from src.generator.helpers.call_values import (
     call_value_domain_info,

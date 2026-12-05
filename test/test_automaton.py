@@ -1,9 +1,9 @@
 import pytest
 
-from src.generator.automaton import (
+from src.generator.automaton import ConstructTransitionAutomaton
+from src.generator.exceptions import (
     AmbiguousTransitionError,
     ConstructAutomatonValidationError,
-    ConstructTransitionAutomaton,
 )
 from src.model.rules import (
     ActionDeclaration,

@@ -15,10 +15,10 @@ from src.model.rules import (
     Metadata,
     TransitionDeclaration,
 )
+from src.serialization.exceptions import LoqiDomainMismatchError
 from src.serialization.loqi import (
     LoqiAdapter,
     LoqiAdapterContext,
-    LoqiDomainMismatchError,
     LoqiObjectRef,
     LoqiObjectSpec,
 )

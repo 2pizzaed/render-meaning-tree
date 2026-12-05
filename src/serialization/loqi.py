@@ -6,17 +6,11 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Protocol, TypeVar
 
-
-class LoqiSerializationError(RuntimeError):
-    pass
-
-
-class LoqiAdapterNotFoundError(LoqiSerializationError):
-    pass
-
-
-class LoqiDomainMismatchError(LoqiSerializationError):
-    pass
+from src.serialization.exceptions import (
+    LoqiAdapterNotFoundError,
+    LoqiDomainMismatchError,
+    LoqiSerializationError,
+)
 
 
 @dataclass(frozen=True, slots=True)

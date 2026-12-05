@@ -24,6 +24,7 @@ from flask.testing import FlaskClient
 
 from src.generator.problems import GenerationOptions
 from test.playground.app import SNIPPET_LANGUAGES_BY_SUFFIX, app
+from test.tools.exceptions import PlaygroundE2EError
 
 DEFAULT_SEED = 1806
 DEFAULT_LIMIT = 100
@@ -32,10 +33,6 @@ _ANSWER_OBJECTS_RE = re.compile(
     r'<script type="application/json" id="answer_objects">(.*?)</script>', re.DOTALL
 )
 _ERROR_BOX_RE = re.compile(r'<div class="error-box">(.*?)</div>', re.DOTALL)
-
-
-class PlaygroundE2EError(RuntimeError):
-    """Падение эндпоинта или расхождение подсказки; сообщение готово для вывода."""
 
 
 def render_actions(client: FlaskClient, form: dict[str, str]) -> list[str]:

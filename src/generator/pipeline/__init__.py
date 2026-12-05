@@ -13,6 +13,7 @@ from typing import Self, cast
 from src.ast_managers import CodeManager, NodePathElement, ast_type_name
 from src.generator.automaton import ConstructTransitionAutomaton
 from src.generator.evaluation_order import unordered_member_steps
+from src.generator.exceptions import ValueAnnotationError
 from src.generator.fragment import (
     cyclomatic_complexity,
     first_code_line,
@@ -30,10 +31,7 @@ from src.generator.problems import (
 from src.generator.registry import SituationRegistry
 from src.generator.skills import ERRORNEOUS_SKILLS
 from src.generator.type_signatures import generate_types_and_signatures
-from src.generator.value_annotations import (
-    ValueAnnotationError,
-    bind_value_annotations,
-)
+from src.generator.value_annotations import bind_value_annotations
 from src.generator.value_plan import (
     ValuePlan,
     action_key,

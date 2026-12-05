@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from src.toolchain_rpc import RpcError
+from src.exceptions import RpcError
 from src.tpg_domain import (
     DiscoverTreeResult,
     ExpressionQueryResult,

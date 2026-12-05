@@ -6,19 +6,15 @@ from pathlib import Path
 from typing import Any
 
 from src.dot import dot_escape, render_dot_png
+from src.generator.exceptions import (
+    AmbiguousTransitionError,
+    ConstructAutomatonValidationError,
+)
 from src.model.rules import (
     ActionDeclaration,
     ConstructDeclaration,
     TransitionDeclaration,
 )
-
-
-class ConstructAutomatonValidationError(ValueError):
-    pass
-
-
-class AmbiguousTransitionError(ConstructAutomatonValidationError):
-    pass
 
 
 @dataclass(frozen=True, slots=True)

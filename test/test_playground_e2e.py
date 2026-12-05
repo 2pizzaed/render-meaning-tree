@@ -4,10 +4,10 @@ import pytest
 from flask import Flask, Response, jsonify, request
 
 from test.playground.app import app as playground_app
+from test.tools.exceptions import PlaygroundE2EError
 from test.tools.playground_e2e import (
     DEFAULT_LIMIT,
     DEFAULT_SEED,
-    PlaygroundE2EError,
     check_hints,
     press_buttons,
     render_actions,

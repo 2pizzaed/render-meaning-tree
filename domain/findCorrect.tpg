@@ -23,33 +23,27 @@ lambda argumentFits(actual: CallArgument, formal: CallArgument) =
     actual->hasType == formal->hasType or
     actual->hasType=>implicitlyCastsTo(formal->hasType);
 
-// Применимость аргументов first к параметрам second; для двух определений - first не
-// шире second.
-lambda applicable(first: CallSignature, second: CallSignature) =
-    subcall("argumentsApplicable", first, second);
-
 // Класс объекта при этом выполнении вызова известен: значение акта receiver с типом.
 lambda knownObjectClass(R: TraceAct) =
     R->hasAction->derivedFrom.role == "receiver" and R=>hasValue() and R->hasValue=>hasType();
 
-// Ближайшее к классу объекта переопределение formal с теми же параметрами
-// (сам formal, если переопределений в цепочке класса объекта нет).
-lambda dispatchedTo(formal: CallSignature, objectClass: Type) =
-    findExtreme closest [$closest == $o or $closest->hasOwner=>inheritedFrom($o->hasOwner)]
-    among CallSignature o {
-        $o == formal or
-        $o=>belongsToProcedureBody() and $o.name == formal.name and $o=>hasOwner() and
-        ($o->hasOwner == objectClass or objectClass=>inheritedFrom($o->hasOwner)) and
-        $o->hasOwner=>inheritedFrom(formal->hasOwner) and
-        subcall("sameParameters", formal, $o) == OptionalBool:`true`
+// Копия из main.tpg: аргументы от supplied до последнего подходят к соответствующим
+// параметрам. С параметрами другого определения в роли supplied - они не шире required.
+// supplied и required - курсоры вызывающего: так фрагмент можно вызвать несколько раз в одной ветви.
+fragment remainingArgumentsFit(supplied: CallArgument, required: CallArgument) {
+    while (argumentFits(supplied, required) and supplied=>directlyBeforeOf() and required=>directlyBeforeOf()) {
+        body -> {
+            eval({
+                supplied = supplied->directlyBeforeOf;
+                required = required->directlyBeforeOf;
+            });
+            conclude: null;
+        }
+        null -> out;
     };
-
-// Тело, которое выполняется для выбранной перегрузки: у виртуального метода -
-// переопределение по классу объекта из акта получателя R, иначе само определение.
-lambda executedBody(formal: CallSignature, R: TraceAct) =
-    formal.dispatch == MethodDispatchKind:virtual and knownObjectClass(R) ?
-        dispatchedTo(formal, R->hasValue->hasType)->belongsToProcedureBody :
-        formal->belongsToProcedureBody;
+    ask (argumentFits(supplied, required) and not supplied=>directlyBeforeOf()) out true else { conclude: false; };
+    conclude: true;
+}
 
 lambda argumentExact(actual: CallArgument, formal: CallArgument) =
     not actual=>hasType() and not formal=>hasType() or
@@ -68,10 +62,43 @@ fragment exactArgumentsMatch(first: CallSignature, second: CallSignature) {
             });
             conclude: null;
         }
-        true, false, null -> out;
+        null -> out;
     };
     ask (argumentExact(firstExact, secondExact) and not firstExact=>directlyBeforeOf()) out true else { conclude: false; };
     conclude: true;
+}
+
+// Входит в тело, которое выполняется для выбранной перегрузки formal: у виртуального
+// метода - ближайшее к классу объекта (акт получателя R) переопределение с теми же
+// параметрами, иначе само определение. Классы перебираются вверх от класса объекта.
+fragment enterExecutedBody(formal: CallSignature, R: TraceAct, definition: ConcreteConstruct) {
+    ask (formal.dispatch == MethodDispatchKind:virtual and knownObjectClass(R)) out true else {
+        conclude: null with (definition = formal->belongsToProcedureBody);
+    };
+    var searchClass: Type = R->hasValue->hasType;
+    while (searchClass != formal->hasOwner and searchClass=>inheritedFrom(formal->hasOwner)) {
+        body -> {
+            cycle or (
+                $overriding=>belongsToProcedureBody() and $overriding.name == formal.name and
+                $overriding=>hasOwner() and $overriding->hasOwner == searchClass and
+                $overriding.totalArgCount == formal.totalArgCount
+            ) with CallSignature overriding {
+                body -> {
+                    `fragment`:exactArgumentsMatch(formal, overriding) {
+                        true -> { conclude: true with (definition = overriding->belongsToProcedureBody); }
+                        false -> { conclude: false; }
+                    };
+                }
+                true -> { conclude: true; }
+                false, null -> {
+                    eval(searchClass = searchClass->hasParentType);
+                    conclude: null;
+                }
+            };
+        }
+        true, false -> { conclude: null; }
+        null -> { conclude: null with (definition = formal->belongsToProcedureBody); }
+    };
 }
 
 // Унаследованный метод уступает применимому определению с теми же параметрами
@@ -119,30 +146,47 @@ fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct, rec
             };
         }
         true -> {
-            eval(definition = executedBody(boundSignature, receiverAct));
-            conclude: null;
+            `fragment`:enterExecutedBody(boundSignature, receiverAct, definition);
         }
         false, null -> {
             // Применимое определение, параметры которого не шире параметров любого
-            // другого применимого определения.
-            cycle mutex (
-                signatureCandidate(actualSignature, $compatible) and
-                applicable(actualSignature, $compatible) == OptionalBool:`true` and
-                not forAny CallSignature rival {
-                    $rival != $compatible and signatureCandidate(actualSignature, $rival) and
-                    applicable(actualSignature, $rival) == OptionalBool:`true` and
-                    applicable($compatible, $rival) != OptionalBool:`true`
-                }
-            ) with CallSignature compatible {
+            // другого применимого определения. У вызова здесь есть аргументы: вызов без
+            // аргументов точно соответствует любому кандидату.
+            cycle mutex (signatureCandidate(actualSignature, $compatible)) with CallSignature compatible {
                 body -> {
+                    var compatibleArg: CallArgument = actualSignature->hasArguments;
+                    var compatibleParam: CallArgument = compatible->hasArguments;
+                    `fragment`:remainingArgumentsFit(compatibleArg, compatibleParam) {
+                        true -> out;
+                        false -> { conclude: null; }
+                    };
+                    // Соперник: применимое определение, к параметрам которого параметры
+                    // compatible не подходят.
+                    cycle or (signatureCandidate(actualSignature, $rival) and $rival != compatible) with CallSignature rival {
+                        body -> {
+                            var rivalArg: CallArgument = actualSignature->hasArguments;
+                            var rivalParam: CallArgument = rival->hasArguments;
+                            `fragment`:remainingArgumentsFit(rivalArg, rivalParam) {
+                                true -> out;
+                                false -> { conclude: false; }
+                            };
+                            var narrowParam: CallArgument = compatible->hasArguments;
+                            var wideParam: CallArgument = rival->hasArguments;
+                            `fragment`:remainingArgumentsFit(narrowParam, wideParam) {
+                                true -> { conclude: false; }
+                                false -> { conclude: true; }
+                            };
+                        }
+                        true -> { conclude: null; }
+                        false, null -> out;
+                    };
                     var compatibleOwner: CallSignature = compatible;
                     `fragment`:findMoreSpecificOwner(actualSignature, compatible, compatibleOwner) out null;
                     ask (compatibleOwner == compatible) out true else { conclude: null; };
                     conclude: true with (boundSignature = compatible);
                 }
                 true -> {
-                    eval(definition = executedBody(boundSignature, receiverAct));
-                    conclude: null;
+                    `fragment`:enterExecutedBody(boundSignature, receiverAct, definition);
                 }
                 false, null -> {
                     conclude: error [exception = true; exceptionName = "AmbiguousOrMissingProcedure";];
@@ -307,7 +351,7 @@ fragment findLastTracedAction(last: TraceAct) {
         body -> {
             `fragment`:appendPendingUnfold();
         }
-        true, false, null -> out;
+        null -> out;
     };
 
     // было начато прерывание, нужно последовательно выходить из всех конструктов, пока не найдем остановку прерывания
@@ -382,7 +426,7 @@ fragment findLastTracedAction(last: TraceAct) {
             exitPrev +=> directlyBeforeOf(last);
         });
         }
-        true, false, null -> out;
+        true, null -> out;
     };
 
     // последнее вычисленное действие является END в его конструкте
@@ -400,7 +444,7 @@ fragment findLastTracedAction(last: TraceAct) {
                 $t2=>afterOf($c)
             }
         } out true else {conclude : error [exception = true;];};
-        conclude: true with (last = possibleLast);
+        conclude: null with (last = possibleLast);
     };
     // Вход в вызванное определение выполняется в classifyAction после
     // сопоставления сигнатур; повторно связывать вызов здесь не требуется.
@@ -539,7 +583,14 @@ fragment classifyAction(N: ConcreteAction) {
     ask (N->derivedFrom.role == "func" and N->belongsTo->derivedFrom.structure_type == StructureType:call) out false else {
         var called: ConcreteConstruct = N->belongsTo;
         var boundDefinition: ConcreteConstruct = called;
-        `fragment`:resolveCall(called, boundDefinition, L) out null;
+        // Фрагмент - ветвь агрегации: продолжение строится один раз, а не на каждый
+        // conclude: null фрагмента. Сбой фрагмента помечается исключением и здесь:
+        // subcall_mut из main распознаёт его только по последнему выводу трассы.
+        agg and {
+            binding -> { `fragment`:resolveCall(called, boundDefinition, L); };
+            null -> out;
+            false -> { conclude: error [exception = true; exceptionName = "CallResolutionFailed";]; }
+        };
         `fragment`:unfoldNewConstruct(boundDefinition);
     };
     // если действие является непрозрачным
@@ -704,18 +755,24 @@ tpg CtrlFlow_findCorrect(S: TraceState, P: TraceAct) {
                 });
             };
 
-            `fragment`:findLastTracedAction(L) out true, null; // присоединяем выходы true, null из фрагмента в этот поток
+            // Ветвь агрегации, как у resolveCall в classifyAction: продолжение строится один раз.
+            agg and {
+                lastTraced -> { `fragment`:findLastTracedAction(L); };
+                null -> out;
+                false -> { conclude: error [exception = true; exceptionName = "LastTracedActionFailed";]; }
+            };
         
             // Ищем переход из роли последнего действия. condition_value — фильтр (valueFits),
             // ранжирование только по прерыванию: переход под текущий режим важнее any/без ограничений.
+            // Один поиск вместо двух с merge: merge копирует всё продолжение графа.
             var T: TransitionSpec = find TransitionSpec t {
-                transitionFrom($t, L) and interruptionSpecific($t, S) and valueFits($t, L)
-            } out true else {
-                var T: TransitionSpec = find TransitionSpec t {
-                    transitionFrom($t, L) and interruptionAllowed($t, S) and valueFits($t, L)
-                } out true else {conclude : error [exception = true; exceptionName = "AmbiguousOrMissingTransition";];};
-                merge;
-            };
+                transitionFrom($t, L) and valueFits($t, L) and (
+                    interruptionSpecific($t, S) or
+                    interruptionAllowed($t, S) and not forAny TransitionSpec specific {
+                        transitionFrom($specific, L) and interruptionSpecific($specific, S) and valueFits($specific, L)
+                    }
+                )
+            } out true else {conclude : error [exception = true; exceptionName = "AmbiguousOrMissingTransition";];};
 
             // По найденному переходу ищем конкретное действие
             // (при strict_order = false — самое раннее в цепочке ещё не выполненное действие роли:

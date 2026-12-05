@@ -1132,11 +1132,6 @@ lambda sameOrUnknownType(supplied: CallArgument, required: CallArgument) =
 lambda argumentFits(supplied: CallArgument, required: CallArgument) =
     sameOrUnknownType(supplied, required) or supplied->hasType=>implicitlyCastsTo(required->hasType);
 
-// Применимость аргументов first к параметрам second (граф argumentsApplicable);
-// для двух определений - параметры first не шире параметров second.
-lambda applicable(first: CallSignature, second: CallSignature) =
-    subcall("argumentsApplicable", first, second);
-
 lambda argumentExact(actual: CallArgument, formal: CallArgument) =
     not actual=>hasType() and not formal=>hasType() or
     actual=>hasType() and formal=>hasType() and actual->hasType == formal->hasType;
@@ -1154,7 +1149,7 @@ fragment exactArgumentsMatch(first: CallSignature, second: CallSignature) {
             });
             conclude: null;
         }
-        true, false, null -> out;
+        null -> out;
     };
     ask (argumentExact(firstExact, secondExact) and not firstExact=>directlyBeforeOf()) out true else { conclude: false; };
     conclude: true;
@@ -1212,15 +1207,16 @@ fragment firstConversion(supplied: CallArgument, required: CallArgument) {
             });
             conclude: null;
         }
-        true, false, null -> out;
+        null -> out;
     };
     ask (not sameOrUnknownType(supplied, required) and argumentFits(supplied, required)) out true else { conclude: false; };
     conclude: true;
 }
 
 // Аргументы от supplied до последнего подходят к соответствующим параметрам.
+// С параметрами другого определения в роли supplied - они не шире required.
 fragment remainingArgumentsFit(supplied: CallArgument, required: CallArgument) {
-    while (argumentFits(supplied, required) and supplied=>directlyBeforeOf()) {
+    while (argumentFits(supplied, required) and supplied=>directlyBeforeOf() and required=>directlyBeforeOf()) {
         body -> {
             eval({
                 supplied = supplied->directlyBeforeOf;
@@ -1228,7 +1224,7 @@ fragment remainingArgumentsFit(supplied: CallArgument, required: CallArgument) {
             });
             conclude: null;
         }
-        true, false, null -> out;
+        null -> out;
     };
     ask (argumentFits(supplied, required) and not supplied=>directlyBeforeOf()) out true else { conclude: false; };
     conclude: true;
@@ -1289,14 +1285,37 @@ fragment checkMostSpecific(actual: CallSignature, formal: CallSignature) {
     ask (actual=>hasArguments()) out true else { conclude: correct; };
     agg and {
         narrower -> {
-            // Соперник с более узкими параметрами, но не точное соответствие.
-            var narrowerRival: CallSignature = find CallSignature rival {
-                $rival != formal and signatureCandidate(actual, $rival) and
-                applicable(actual, $rival) == OptionalBool:`true` and
-                applicable($rival, formal) == OptionalBool:`true` and
-                applicable(formal, $rival) != OptionalBool:`true` and
-                not (applicable(actual, $rival) == OptionalBool:`true` and applicable($rival, actual) == OptionalBool:`true`)
-            } out true else { conclude: correct; };
+            // Соперник с более узкими параметрами, но не точное соответствие: аргументы
+            // подходят к его параметрам, а его параметры - не к аргументам.
+            var narrowerRival: CallSignature = formal;
+            cycle or ($rival != formal and signatureCandidate(actual, $rival)) with CallSignature rival {
+                body -> {
+                    var rivalArg: CallArgument = actual->hasArguments;
+                    var rivalParam: CallArgument = rival->hasArguments;
+                    `fragment`:remainingArgumentsFit(rivalArg, rivalParam) { true -> out; false -> { conclude: false; } };
+                    var rivalNarrow: CallArgument = rival->hasArguments;
+                    var formalWide: CallArgument = formal->hasArguments;
+                    `fragment`:remainingArgumentsFit(rivalNarrow, formalWide) { true -> out; false -> { conclude: false; } };
+                    // Отрицательные проверки - ветви агрегации, а не перенаправление в out:
+                    // при out сборщик отправляет туда и последний conclude фрагмента (true).
+                    agg or {
+                        formalFits -> {
+                            var formalNarrow: CallArgument = formal->hasArguments;
+                            var rivalWide: CallArgument = rival->hasArguments;
+                            `fragment`:remainingArgumentsFit(formalNarrow, rivalWide);
+                        };
+                        rivalFitsArguments -> {
+                            var rivalAsArg: CallArgument = rival->hasArguments;
+                            var argAsParam: CallArgument = actual->hasArguments;
+                            `fragment`:remainingArgumentsFit(rivalAsArg, argAsParam);
+                        };
+                        true -> { conclude: false; }
+                        false, null -> { conclude: true with (narrowerRival = rival); }
+                    };
+                }
+                true -> out;
+                false, null -> { conclude: correct; }
+            };
             var narrowParameter: CallArgument = narrowerRival->hasArguments;
             var wideParameter: CallArgument = formal->hasArguments;
             `fragment`:firstConversion(narrowParameter, wideParameter) out true;
@@ -1311,13 +1330,21 @@ fragment checkMostSpecific(actual: CallSignature, formal: CallSignature) {
         true -> {
             // Выбор подтверждается, если было из чего выбирать: применимое определение
             // с более широкими параметрами.
-            ask (forAny CallSignature widerRival {
-                $widerRival != formal and signatureCandidate(actual, $widerRival) and
-                applicable(actual, $widerRival) == OptionalBool:`true` and
-                applicable(formal, $widerRival) == OptionalBool:`true` and
-                applicable($widerRival, formal) != OptionalBool:`true`
-            }) out true else { conclude: correct; };
-            conclude: correct [skill = "overload_exact_match_preferred";];
+            cycle or ($widerRival != formal and signatureCandidate(actual, $widerRival)) with CallSignature widerRival {
+                body -> {
+                    var widerArg: CallArgument = actual->hasArguments;
+                    var widerParam: CallArgument = widerRival->hasArguments;
+                    `fragment`:remainingArgumentsFit(widerArg, widerParam) { true -> out; false -> { conclude: false; } };
+                    var chosenNarrow: CallArgument = formal->hasArguments;
+                    var widerWide: CallArgument = widerRival->hasArguments;
+                    `fragment`:remainingArgumentsFit(chosenNarrow, widerWide) { true -> out; false -> { conclude: false; } };
+                    var widerNarrow: CallArgument = widerRival->hasArguments;
+                    var chosenWide: CallArgument = formal->hasArguments;
+                    `fragment`:remainingArgumentsFit(widerNarrow, chosenWide) { true -> { conclude: false; } false -> { conclude: true; } };
+                }
+                true -> { conclude: correct [skill = "overload_exact_match_preferred";]; }
+                false, null -> { conclude: correct; }
+            };
         }
         false -> { conclude: error; }
         null -> { conclude: correct; }
@@ -1533,7 +1560,13 @@ tpg CtrlFlow_check(S: TraceState, P: TraceAct, A: ConcreteAction, V: SemanticVal
             EN.explanation = "The ${Program} has already finished, so the ${A} will not be executed anymore." ;
         ];
     };
-    `fragment`:checkProcedureBinding() out null;
+    // Трюк: Фрагмент - ветвь агрегации: его выходы null сходятся в один узел, и продолжение
+    // строится один раз (out null скопировал бы его на каждый conclude: null фрагмента).
+    agg and {
+        binding -> { `fragment`:checkProcedureBinding(); };
+        null -> out;
+        false -> { conclude: error; }
+    };
     // Сначала проверяем экземпляр вызова независимо от выбранного места A.
     ask (V != obj:NoValue and V.used) out false else {
         conclude: error [

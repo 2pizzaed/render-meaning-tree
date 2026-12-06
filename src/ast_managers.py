@@ -698,7 +698,13 @@ class CodeManager:
         if call is None:
             return None
         receiver = call.get("receiver")
-        if isinstance(receiver, dict) and isinstance(
+        if isinstance(receiver, dict) and receiver.get("type") == "super_class_reference":
+            # super.f(), super().f(), C++ A::f(): у узла super нет типа, класс предка
+            # известен только по методу, в который MT разрешил вызов.
+            resolved_id = call.get("resolved_declaration_id")
+            declaration = self.get_node_by_id(resolved_id) if isinstance(resolved_id, int) else None
+            type_node = self.procedure_owner_type(declaration) if declaration else None
+        elif isinstance(receiver, dict) and isinstance(
             receiver_id := receiver.get("id"), int
         ):
             type_node = self.expression_type_node(receiver_id)

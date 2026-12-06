@@ -57,9 +57,13 @@ def fragment_rejections(
     for call in registry.call_signatures.values():
         if call.call is None or call.object_class is not None:
             continue
-        callee = (code.get_node_by_id(call.ast_id) or {}).get("function")
-        # A::f() выполняет определение из A без диспетчеризации.
-        if isinstance(callee, dict) and callee.get("type") == "qualified_identifier":
+        node = code.get_node_by_id(call.ast_id) or {}
+        callee, receiver = node.get("function"), node.get("receiver")
+        # A::f(), super.f(), super().f() выполняют определение предка без диспетчеризации.
+        if (
+            isinstance(callee, dict) and callee.get("type") == "qualified_identifier"
+            or isinstance(receiver, dict) and receiver.get("type") == "super_class_reference"
+        ):
             continue
         overriding = _overriding_class(registry, call)
         if overriding is not None:

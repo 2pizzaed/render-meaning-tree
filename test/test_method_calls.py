@@ -409,6 +409,29 @@ _PYTHON_OVERRIDE = (
             "B",
             id="python_temporary_object",
         ),
+        # Явный вызов метода предка выполняет его без диспетчеризации.
+        pytest.param(
+            "java",
+            "class A { int f() {return 1;} } "
+            "class B extends A { int f() {return 2;} int g() {return super.f();} } "
+            "class Main { public static void main(String[] args) { B b = new B(); b.g(); } }",
+            "A",
+            id="java_super",
+        ),
+        pytest.param(
+            "c++",
+            "struct A { virtual int f() {return 1;} };\n"
+            "struct B : A { int f() override {return 2;} int g() {return A::f();} };\n"
+            "B* b = new B(); int r = b->g();",
+            "A",
+            id="cpp_base_qualified",
+        ),
+        pytest.param(
+            "python",
+            f"{_PYTHON_OVERRIDE} def g(self):\n  return super().f()\nr = B(1).g()\n",
+            "A",
+            id="python_super",
+        ),
     ],
 )
 def test_find_correct_enters_override_of_object_class(

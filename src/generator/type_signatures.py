@@ -415,17 +415,6 @@ class _TypeSignatureBuilder:
             methods[_method_key(procedure)] = "abstract" in _modifiers(procedure)
         return methods
 
-    def _has_virtual_destructor(self, type_: Type) -> bool:
-        """Виртуальный деструктор у класса или предка: MT не переносит его на потомков."""
-        declaration = self.type_declarations.get(type_)
-        own = declaration is not None and any(
-            procedure["type"] == "object_destructor_declaration"
-            and procedure.get("parent_decl_id") == declaration["id"]
-            and procedure.get("is_virtual")
-            for procedure in self.procedures
-        )
-        return own or any(self._has_virtual_destructor(parent) for parent in type_.parents)
-
     def _signature(self, declaration: Node) -> None:
         """Собрать параметры и ссылки сигнатуры на владельца, результат и тело."""
         definition = self.definitions.get(declaration["id"])
@@ -466,16 +455,12 @@ class _TypeSignatureBuilder:
         modifiers = _modifiers(declaration) | _modifiers(prototype)
         if owner is None or "static" in modifiers:
             dispatch = MethodDispatchKind.STATIC
-        # MT вычисляет виртуальность по правилам языка: virtual/override/final в C++,
-        # все методы, кроме закрытых, в Java и Python. Вынесенное определение C++
-        # признак берёт у прототипа в классе.
+        # MT вычисляет виртуальность по правилам языка: virtual/override/final или
+        # виртуальный предок в C++ (в том числе у деструктора), все методы, кроме
+        # закрытых, в Java и Python. Вынесенное определение C++ признак берёт у
+        # прототипа в классе.
         elif declaration["type"] != "object_constructor_declaration" and (
-            declaration.get("is_virtual")
-            or prototype.get("is_virtual")
-            or (
-                declaration["type"] == "object_destructor_declaration"
-                and self._has_virtual_destructor(owner)
-            )
+            declaration.get("is_virtual") or prototype.get("is_virtual")
         ):
             dispatch = MethodDispatchKind.VIRTUAL
         else:

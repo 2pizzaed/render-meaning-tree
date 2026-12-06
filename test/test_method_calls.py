@@ -341,6 +341,13 @@ def test_find_correct_binds_signatures_and_enters_definition(
     assert entries and all(entry is expected for entry in entries)
 
 
+# B наследует __init__ от A и переопределяет f.
+_PYTHON_OVERRIDE = (
+    "class A:\n def __init__(self, x):\n  self.x = x\n def f(self):\n  return 1\n"
+    "class B(A):\n def f(self):\n  return 2\n"
+)
+
+
 @pytest.mark.parametrize(
     ("language", "code", "expected_owner"),
     [
@@ -364,7 +371,9 @@ def test_find_correct_binds_signatures_and_enters_definition(
             "class A { int f() {return 1;} } class B extends A { int f() {return 2;} } "
             "class Main { public static void main(String[] args) {\n"
             "  A a = new B(); if (args.length > 0) { a = new A(); } a.f(); } }",
-            "A",  # класс объекта по коду не виден: остаётся объявленный тип
+            # Класс объекта по коду не виден: граф входит в метод объявленного типа,
+            # генератор задач такие фрагменты отклоняет (check_fragment).
+            "A",
             id="java_unknown_class",
         ),
         pytest.param(
@@ -380,6 +389,25 @@ def test_find_correct_binds_signatures_and_enters_definition(
             "A* p = new B(); int r = p->f();",
             "A",
             id="cpp_non_virtual",
+        ),
+        # Python: MT строит B(...) как создание объекта, класс объекта виден по коду.
+        pytest.param(
+            "python",
+            f"{_PYTHON_OVERRIDE}a = B(1)\nr = a.f()\n",
+            "B",
+            id="python_unannotated",
+        ),
+        pytest.param(
+            "python",
+            f"{_PYTHON_OVERRIDE}a: A = B(1)\nr = a.f()\n",
+            "B",
+            id="python_declared_base",
+        ),
+        pytest.param(
+            "python",
+            f"{_PYTHON_OVERRIDE}r = B(1).f()\n",
+            "B",
+            id="python_temporary_object",
         ),
     ],
 )
@@ -509,6 +537,8 @@ def test_main_explains_selected_overload(
     assert explanation.skill_names() == expected_skills
     assert "overriding_method_executed" not in skills
     assert all(diagnostic in str(output.result.trace) for diagnostic in diagnostics)
+    # f(int) точно подходит к аргументу, поэтому это не «более узкий» соперник.
+    assert "call_most_specific_preferred" not in str(output.result.trace)
 
 
 @pytest.mark.parametrize(
@@ -585,6 +615,10 @@ _CPP_OVERRIDE = (
             "c++", _CPP_OVERRIDE.replace("{virtual} ", ""), "B", "call_owner_matches",
             "для объекта типа A", id="cpp_non_virtual_object_class",
         ),
+        pytest.param(
+            "python", f"{_PYTHON_OVERRIDE}a = B(1)\nr = a.f()\n", "A", "call_owner_preferred",
+            "Для объекта типа B выполняется", id="python_declared_type",
+        ),
     ],
 )
 def test_main_checks_override_by_object_class(
@@ -600,7 +634,10 @@ def test_main_checks_override_by_object_class(
     [selected] = [
         s
         for s in registry.call_signatures.values()
-        if s.procedure_body is not None and s.owner is not None and s.owner.name == selected_owner
+        if s.procedure_body is not None
+        and s.name == actual.name
+        and s.owner is not None
+        and s.owner.name == selected_owner
     ]
     assert selected.procedure_body is not None
     [body_action] = selected.procedure_body.action_by_role("func_body")

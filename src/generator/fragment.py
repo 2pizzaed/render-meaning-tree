@@ -11,6 +11,7 @@ from src.generator.helpers.call_graph import (
 )
 from src.generator.registry import SituationRegistry
 from src.generator.value_plan import exact_loop_iterations, is_loop
+from src.model.situation import CallSignature, MethodDispatchKind, Type
 
 # Точки решения для цикломатической сложности, кроме циклов (их ищет иерархия типов).
 _DECISION_TYPES = frozenset({"condition_branch", "ternary_operator"})
@@ -52,7 +53,55 @@ def fragment_rejections(
                 f"{_at(code, action.ast_id)}условие в рекурсивной функции "
                 f"{function_name(function)} требует <! … >"
             )
+
+    for call in registry.call_signatures.values():
+        if call.call is None or call.object_class is not None:
+            continue
+        callee = (code.get_node_by_id(call.ast_id) or {}).get("function")
+        # A::f() выполняет определение из A без диспетчеризации.
+        if isinstance(callee, dict) and callee.get("type") == "qualified_identifier":
+            continue
+        overriding = _overriding_class(registry, call)
+        if overriding is not None:
+            reasons.append(
+                f"{_at(code, call.ast_id)}класс объекта в вызове {call.name} не виден по коду, "
+                f"а метод переопределён в {overriding.name}"
+            )
     return list(dict.fromkeys(reasons))
+
+
+def _overriding_class(registry: SituationRegistry, call: CallSignature) -> Type | None:
+    """Потомок типа получателя, переопределяющий виртуальный метод, видимый через этот тип.
+
+    Без класса объекта граф входит в метод объявленного типа, а выполниться может
+    переопределение: тело зависит от выполнения, а не от кода.
+    """
+    if call.owner is None:
+        return None
+    definitions = [
+        s
+        for s in registry.call_signatures.values()
+        if s.procedure_body is not None and s.name == call.name and s.owner is not None
+    ]
+    visible = [
+        s
+        for s in definitions
+        if s.dispatch is MethodDispatchKind.VIRTUAL
+        and s.owner in call.owner.with_ancestors()
+    ]
+    for definition in definitions:
+        assert definition.owner is not None
+        if (
+            definition.owner is not call.owner
+            and call.owner in definition.owner.with_ancestors()
+            and any(
+                [a.type for a in definition.arguments]
+                == [a.type for a in method.arguments]
+                for method in visible
+            )
+        ):
+            return definition.owner
+    return None
 
 
 def cyclomatic_complexity(code: CodeManager) -> int:

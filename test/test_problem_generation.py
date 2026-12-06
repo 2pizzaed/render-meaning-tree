@@ -67,8 +67,10 @@ def test_generation_options_student_steps_range():
         GenerationOptions(skip_first_actions=4).student_steps_range(4)
 
 
-def _checked(code: str, language: str = "python") -> LearningProblemGeneratorPipeline:
-    manager = prepare_code(textwrap.dedent(code), language)  # type: ignore[arg-type]
+def _checked(
+    code: str, language: str = "python", mode: str = "procedural"
+) -> LearningProblemGeneratorPipeline:
+    manager = prepare_code(textwrap.dedent(code), language, mode=mode)  # type: ignore[arg-type]
     return LearningProblemGeneratorPipeline.from_code(manager).run_until("check_fragment")
 
 
@@ -96,6 +98,75 @@ def test_check_fragment_rejects_fragment_with_reason(code: str, reason: str):
     assert pipeline.is_terminated
     assert pipeline.termination_reason is not None
     assert reason in pipeline.termination_reason
+
+
+_JAVA_OVERRIDE = (
+    "class A {{ int f() {{return 1;}} }} class B extends A {{ int f() {{return 2;}} }} "
+    "class Main {{ public static void main(String[] args) {{ {body} }} }}"
+)
+_PYTHON_OVERRIDE = """
+    class A:
+        def f(self):
+            return 1
+        def g(self):
+            return self.f()
+    class B(A):
+        def f(self):
+            return 2
+    """
+
+
+@pytest.mark.parametrize(
+    ("language", "code"),
+    [
+        pytest.param(
+            "java",
+            _JAVA_OVERRIDE.format(body="A a = new B(); if (args.length > 0) { a = new A(); } a.f();"),
+            id="java_reassigned_in_branch",
+        ),
+        # Метод g вызывается на объекте B: self внутри g - объект класса B.
+        pytest.param("python", _PYTHON_OVERRIDE + "r = B().g()\n", id="python_self"),
+    ],
+)
+def test_check_fragment_rejects_call_with_unknown_object_class(language: str, code: str):
+    pipeline = _checked(code, language, mode="full")
+
+    assert pipeline.termination_reason is not None
+    assert "класс объекта в вызове f не виден по коду, а метод переопределён в B" in (
+        pipeline.termination_reason
+    )
+
+
+@pytest.mark.parametrize(
+    ("language", "code"),
+    [
+        pytest.param("java", _JAVA_OVERRIDE.format(body="A a = new B(); a.f();"), id="java_known_class"),
+        pytest.param(
+            "c++",
+            "struct A { int f() {return 1;} }; struct B : A { int f() {return 2;} };\n"
+            "A* p = new B(); if (p) { p = new A(); } int r = p->f();",
+            id="cpp_non_virtual",
+        ),
+        pytest.param(
+            "c++",
+            "struct A { virtual int f() {return 1;} };\n"
+            "struct B : A { int f() override {return 2;} int g() {return A::f();} };\n"
+            "B* b = new B(); int r = b->g();",
+            id="cpp_qualified_call",
+        ),
+        pytest.param(
+            "python",
+            "class A:\n    def f(self):\n        return 1\n"
+            "class B(A):\n    def f(self):\n        return 2\n"
+            "a = B()\nr = a.f()\n",
+            id="python_known_class",
+        ),
+    ],
+)
+def test_check_fragment_accepts_call_with_known_body(language: str, code: str):
+    pipeline = _checked(code, language, mode="full")
+
+    assert not pipeline.is_terminated, pipeline.termination_reason
 
 
 def test_check_fragment_accepts_annotated_recursion_and_exact_short_loop():

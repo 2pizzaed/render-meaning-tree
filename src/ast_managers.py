@@ -698,12 +698,12 @@ class CodeManager:
         if call is None:
             return None
         receiver = call.get("receiver")
+        resolved_id = call.get("resolved_declaration_id")
+        resolved = self.get_node_by_id(resolved_id) if isinstance(resolved_id, int) else None
         if isinstance(receiver, dict) and receiver.get("type") == "super_class_reference":
             # super.f(), super().f(), C++ A::f(): у узла super нет типа, класс предка
             # известен только по методу, в который MT разрешил вызов.
-            resolved_id = call.get("resolved_declaration_id")
-            declaration = self.get_node_by_id(resolved_id) if isinstance(resolved_id, int) else None
-            type_node = self.procedure_owner_type(declaration) if declaration else None
+            type_node = self.procedure_owner_type(resolved) if resolved else None
         elif isinstance(receiver, dict) and isinstance(
             receiver_id := receiver.get("id"), int
         ):
@@ -714,10 +714,10 @@ class CodeManager:
             scope = callee.get("scope") if isinstance(callee, dict) else None
             if isinstance(scope, dict) and isinstance(scope_id := scope.get("id"), int):
                 type_node = self.expression_type_node(scope_id)
-            # Неявный получатель — охватывающий класс. В Python его нет: f() в методе
-            # вызывает функцию модуля, метод вызывается только через self.
-            implicit_owner = not (self.language == "python" and call["type"] in CALL_NODE_TYPES)
-            path = self.ast.get_path(call_id) if implicit_owner else None
+            # Неявный получатель — охватывающий класс, если MT не разрешил вызов в свободную
+            # функцию (в Python f() в методе — всегда функция модуля).
+            free_function = resolved is not None and self.procedure_owner_type(resolved) is None
+            path = None if free_function else self.ast.get_path(call_id)
             while path is not None and type_node is None:
                 node = self.get_node_by_id(path.id)
                 declaration = node.get("declaration") if node else None

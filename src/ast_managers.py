@@ -714,7 +714,10 @@ class CodeManager:
             scope = callee.get("scope") if isinstance(callee, dict) else None
             if isinstance(scope, dict) and isinstance(scope_id := scope.get("id"), int):
                 type_node = self.expression_type_node(scope_id)
-            path = self.ast.get_path(call_id)
+            # Неявный получатель — охватывающий класс. В Python его нет: f() в методе
+            # вызывает функцию модуля, метод вызывается только через self.
+            implicit_owner = not (self.language == "python" and call["type"] in CALL_NODE_TYPES)
+            path = self.ast.get_path(call_id) if implicit_owner else None
             while path is not None and type_node is None:
                 node = self.get_node_by_id(path.id)
                 declaration = node.get("declaration") if node else None

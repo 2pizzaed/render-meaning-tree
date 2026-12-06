@@ -456,6 +456,33 @@ def test_find_correct_enters_override_of_object_class(
     assert entered == [expected_owner]
 
 
+def test_find_correct_enters_module_function_from_python_method(tmp_path: Path) -> None:
+    # f() в методе вызывает функцию модуля, одноимённый метод класса — только через self.
+    registry = code_snippet_to_registry(
+        "def f():\n return 0\n"
+        "class A:\n def f(self):\n  return 1\n def g(self):\n  return f()\n"
+        "r = A().g()\n",
+        language="python",
+        mode="full",
+    )
+    registry.variables["P"] = registry.trace_acts[-1]
+    output = solve_graph_full_reasoning(
+        tmp_path, registry, model_dir="domain", time_limit_seconds=20
+    )
+    assert output.result.result is True and not output.result.exceptions
+    bodies = {
+        s.procedure_body.ast_id: s.owner
+        for s in registry.call_signatures.values()
+        if s.name == "f" and s.procedure_body is not None
+    }
+    entered = [
+        bodies[act.action.parent.ast_id]
+        for act in registry.trace_acts
+        if act.action.rule.role == "BEGIN" and act.action.parent.ast_id in bodies
+    ]
+    assert entered == [None]
+
+
 @pytest.mark.parametrize(
     ("overloads", "argument"),
     [

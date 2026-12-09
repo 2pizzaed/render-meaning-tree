@@ -337,7 +337,7 @@ def has_call_return_matches_activation(
     )
 
 
-def _call_bindings(
+def call_bindings(
     ast: ASTNodeManager, trace: Sequence[TraceAct]
 ) -> Iterator[tuple[SituationRegistry, CallSignature, CallSignature]]:
     """Read actual/formal signature pairs from accepted procedure-entry acts."""
@@ -392,7 +392,7 @@ def has_method_found_in_receiver_hierarchy(
     """A definition with the call's name exists outside the receiver's class chain."""
     return any(
         not _owner_reachable(actual, other)
-        for registry, actual, formal in _call_bindings(ast, trace)
+        for registry, actual, formal in call_bindings(ast, trace)
         for other in _other_definitions(registry, formal)
     )
 
@@ -406,7 +406,7 @@ def has_overriding_method_executed(
         and other.owner is not None
         and other.owner in formal.owner.with_ancestors()
         and _same_parameter_types(formal, other)
-        for registry, _, formal in _call_bindings(ast, trace)
+        for registry, _, formal in call_bindings(ast, trace)
         for other in _other_definitions(registry, formal)
     )
 
@@ -417,7 +417,7 @@ def has_overload_matches_arguments(
     """Another reachable definition with the call's name has different parameters."""
     return any(
         _owner_reachable(actual, other) and not _same_parameter_types(formal, other)
-        for registry, actual, formal in _call_bindings(ast, trace)
+        for registry, actual, formal in call_bindings(ast, trace)
         for other in _other_definitions(registry, formal)
     )
 
@@ -438,7 +438,7 @@ def has_overload_exact_match_preferred(
         and _owner_reachable(actual, other)
         and not _same_parameter_types(formal, other)
         and other.required_arg_count <= actual.total_arg_count <= other.total_arg_count
-        for registry, actual, formal in _call_bindings(ast, trace)
+        for registry, actual, formal in call_bindings(ast, trace)
         for other in _other_definitions(registry, formal)
     )
 

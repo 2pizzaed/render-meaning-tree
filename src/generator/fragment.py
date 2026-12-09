@@ -10,6 +10,7 @@ from src.generator.helpers.call_graph import (
     recursive_functions,
 )
 from src.generator.registry import SituationRegistry
+from src.generator.skills import call_bindings
 from src.generator.value_plan import exact_loop_iterations, is_loop
 from src.model.situation import CallSignature, MethodDispatchKind, Type
 
@@ -72,6 +73,48 @@ def fragment_rejections(
                 f"а метод переопределён в {overriding.name}"
             )
     return list(dict.fromkeys(reasons))
+
+
+def definition_choice_rejections(registry: SituationRegistry) -> list[str]:
+    """Вызовы корректной трассы, где тренажёр выбрал не то определение, что Meaning Tree.
+
+    MT разрешает вызов в объявление по объявленному типу получателя, а тренажёр входит в
+    тело после диспетчеризации. Выбор совпадает, если тело - это объявление или его
+    переопределение. Расхождение - неверный вердикт графа (например, сокрытие имён C++).
+    """
+    code = registry.code
+    reasons: list[str] = []
+    for _, actual, formal in call_bindings(code.ast, registry.trace_acts):
+        resolved = (code.get_node_by_id(actual.ast_id) or {}).get("resolved_declaration_id")
+        if not isinstance(resolved, int) or resolved in _overridden_declarations(code, formal):
+            continue
+        expected = registry.call_signatures.get(resolved)
+        reasons.append(
+            f"{_at(code, actual.ast_id)}тренажёр входит в {signature_label(formal)}, а программа "
+            f"выбирает {signature_label(expected) if expected else 'другое определение'}"
+        )
+    return list(dict.fromkeys(reasons))
+
+
+def signature_label(signature: CallSignature) -> str:
+    """``A.f(int)``; у параметра без типа - ``_``."""
+    owner = f"{signature.owner.name}." if signature.owner is not None else ""
+    parameters = ", ".join(a.type.name if a.type is not None else "_" for a in signature.arguments)
+    return f"{owner}{signature.name}({parameters})"
+
+
+def _overridden_declarations(code: CodeManager, definition: CallSignature) -> set[int]:
+    """Объявление определения и все объявления, которые оно переопределяет."""
+    found: set[int] = set()
+    pending = [definition.ast_id]
+    while pending:
+        ast_id = pending.pop()
+        if ast_id not in found:
+            found.add(ast_id)
+            overridden = (code.get_node_by_id(ast_id) or {}).get("overridden_from_ids")
+            if isinstance(overridden, list):
+                pending.extend(i for i in overridden if isinstance(i, int))
+    return found
 
 
 def _overriding_class(registry: SituationRegistry, call: CallSignature) -> Type | None:

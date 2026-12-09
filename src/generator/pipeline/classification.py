@@ -18,6 +18,7 @@ from pathlib import Path
 
 from src.generator.concepts import collect_concepts
 from src.generator.exceptions import BudgetExhausted, TraceTooLong
+from src.generator.fragment import definition_choice_rejections
 from src.generator.problems import (
     LearningProblem,
     ProblemGenerationConfig,
@@ -40,6 +41,7 @@ class LearningProblemClassificationPipeline(Pipeline[SituationRegistry]):
     stages = (
         "assign_values",
         "solve_correct_trace",
+        "check_definition_choice",
         "bind_call_end_hints",
         "trim_values",
         "classify",
@@ -107,6 +109,11 @@ class LearningProblemClassificationPipeline(Pipeline[SituationRegistry]):
         finally:
             if not keep_directory:
                 shutil.rmtree(directory, ignore_errors=True)
+
+    def check_definition_choice(self) -> None:
+        reasons = definition_choice_rejections(self.registry)
+        if reasons:
+            self.terminate("; ".join(reasons))
 
     def bind_call_end_hints(self) -> None:
         bind_call_end_hints(self.registry)

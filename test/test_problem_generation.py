@@ -346,6 +346,22 @@ def test_rejected_fragment_gives_no_problems_with_logged_reason(
     assert any(reason in message for message in _reasons(caplog))
 
 
+def test_definition_other_than_meaning_tree_gives_no_problems(caplog: pytest.LogCaptureFixture):
+    # Сокрытие имён: B::f(int) скрывает A::f(double), а граф входит в A::f.
+    code = (
+        "struct A { int f(double x) {return 1;} }; struct B : A { int f(int x) {return 2;} };\n"
+        "B* b = new B(); int r = b->f(1.5);"
+    )
+    with caplog.at_level(logging.INFO):
+        problems = code_snippet_to_problems(code, language="c++", mode="full", config=FAST_CONFIG)
+
+    assert problems == []
+    assert any(
+        "тренажёр входит в A.f(double), а программа выбирает B.f(int)" in message
+        for message in _reasons(caplog)
+    )
+
+
 def test_student_steps_count_every_loop_iteration():
     problems = _problems(
         """

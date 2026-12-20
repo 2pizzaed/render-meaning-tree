@@ -18,12 +18,20 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from src.helpers.grammar_case import LocalizedName, matches_case_prefix
+
 _STRING = r'"(?:[^"\\]|\\.)*"'
-_COMMENT_RE = re.compile(rf"({_STRING})|//[^\n]*")
+_COMMENT_RE = re.compile(rf"({_STRING})|//[^\n]*|/\*.*?\*/", re.DOTALL)
+_METADATA = rf"(?:\s*\[(?P<metadata>(?:[^\]\"]|{_STRING})*)\])?"
 _OBJECT_RE = re.compile(
-    r"^\s*(?:var\s+\w+\s*=\s*)?obj\s+(?P<name>\w+)\s*:\s*\w+\s*\{(?P<body>.*?)^\s*\}"
-    rf"(?:\s*\[(?P<metadata>(?:[^\]\"]|{_STRING})*)\])?",
+    r"^\s*(?:var\s+\w+\s*=\s*)?obj\s+(?P<name>\w+)\s*:\s*(?P<type_name>\w+)\s*\{(?P<body>.*?)^\s*\}"
+    + _METADATA,
     re.MULTILINE | re.DOTALL,
+)
+_CLASS_RE = re.compile(
+    r"^\s*class\s+(?P<name>\w+)(?:\s*:\s*(?P<parent>\w+))?"
+    rf"(?:\s*\{{(?:[^{{}}\"]|{_STRING}|\{{[^{{}}]*\}})*\}})?" + _METADATA,
+    re.MULTILINE,
 )
 _PROPERTY_RE = re.compile(r"^\s*(?P<name>\w+)\s*=\s*(?P<value>[^;\n]+?)\s*;", re.MULTILINE)
 _RELATIONSHIP_RE = re.compile(
@@ -33,7 +41,7 @@ _RELATIONSHIP_RE = re.compile(
 _ENUM_LITERAL_RE = re.compile(r"\A(?P<enum>\w+):(?P<value>`[^`]+`|\w+)\Z")
 _ENUM_RE = re.compile(r"\benum\s+(?P<name>\w+)\s*\{(?P<body>.*?)\}", re.DOTALL)
 _ENUM_VALUE_RE = re.compile(r"(?P<name>`[^`]+`|\w+)\s*(?:\[(?P<metadata>[^\]]*)\])?\s*(?:,|\Z)")
-_LOCALIZED_NAME_RE = re.compile(r'\b(?P<loc>\w+)\.localizedName\s*=\s*"(?P<value>(?:[^"\\]|\\.)*)"')
+_LOCALIZED_NAME_RE = re.compile(r'\b(?P<loc>\w+)\.localizedName(?P<cases>Cases)?\s*=\s*"(?P<value>(?:[^"\\]|\\.)*)"')
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,8 +60,9 @@ class LoqiObjectValues:
     properties: dict[str, LoqiScalar] = field(default_factory=dict)
     relationships: dict[str, list[str]] = field(default_factory=dict)
     """Targets of one-target links (``rel(x);``), in declaration order, without repeats."""
-    localized_names: dict[str, str] = field(default_factory=dict)
+    localized_names: dict[str, LocalizedName] = field(default_factory=dict)
     """``{LOC: localizedName}`` from the object's metadata."""
+    type_name: str = ""
 
 
 def parse_objects(situation_loqi: str) -> dict[str, LoqiObjectValues]:
@@ -65,6 +74,7 @@ def parse_objects(situation_loqi: str) -> dict[str, LoqiObjectValues]:
                 prop["name"]: _scalar(prop["value"]) for prop in _PROPERTY_RE.finditer(obj["body"])
             },
             localized_names=_localized_names(obj["metadata"] or ""),
+            type_name=obj["type_name"],
         )
         for link in _RELATIONSHIP_RE.finditer(obj["body"]):
             targets = [target.strip().strip("`") for target in link["targets"].split(",")]
@@ -82,11 +92,11 @@ def parse_object_properties(situation_loqi: str) -> dict[str, dict[str, LoqiScal
     return {name: values.properties for name, values in parse_objects(situation_loqi).items()}
 
 
-def parse_enum_localized_names(domain_loqi: str) -> dict[str, dict[str, dict[str, str]]]:
+def parse_enum_localized_names(domain_loqi: str) -> dict[str, dict[str, dict[str, LocalizedName]]]:
     """``{enum: {value: {LOC: localizedName}}}`` from the enum declarations of a domain."""
-    enums: dict[str, dict[str, dict[str, str]]] = {}
+    enums: dict[str, dict[str, dict[str, LocalizedName]]] = {}
     for enum in _ENUM_RE.finditer(_strip_comments(domain_loqi)):
-        values: dict[str, dict[str, str]] = {}
+        values: dict[str, dict[str, LocalizedName]] = {}
         for value in _ENUM_VALUE_RE.finditer(enum["body"].strip()):
             values[value["name"].strip("`")] = _localized_names(value["metadata"] or "")
         enums[enum["name"]] = values
@@ -105,8 +115,24 @@ class LoqiPropertyResolver:
     """
 
     def __init__(self, situation_loqi: str, domain_loqi: str = "") -> None:
-        self._objects = parse_objects(situation_loqi)
+        self._objects = {**parse_objects(domain_loqi), **parse_objects(situation_loqi)}
         self._enum_names = parse_enum_localized_names(domain_loqi)
+        self._classes = {
+            cls["name"]: (cls["parent"], _localized_names(cls["metadata"] or ""))
+            for cls in _CLASS_RE.finditer(_strip_comments(domain_loqi))
+        }
+
+    def inherit_name(self, name: LocalizedName, class_name: str, loc_code: str) -> LocalizedName:
+        """Использует формы ближайшего предка с подходящим префиксом, как TPG."""
+        visited: set[str] = set()
+        while not name.case_forms and class_name in self._classes and class_name not in visited:
+            visited.add(class_name)
+            parent, names = self._classes[class_name]
+            ancestor = names.get(loc_code.upper())
+            if ancestor is not None and ancestor.case_forms and matches_case_prefix(name, ancestor.case_forms[0]):
+                return LocalizedName(name, "|".join(ancestor.case_forms))
+            class_name = parent or ""
+        return name
 
     def __call__(
         self,
@@ -124,7 +150,8 @@ class LoqiPropertyResolver:
         if obj is None:
             return None
         if property_name is None:
-            return obj.localized_names.get(loc_code.upper())
+            name = obj.localized_names.get(loc_code.upper())
+            return self.inherit_name(name, obj.type_name, loc_code) if name is not None else None
         value = obj.properties.get(property_name)
         if value is None:
             return None
@@ -134,11 +161,13 @@ class LoqiPropertyResolver:
         return value
 
 
-def _localized_names(metadata: str) -> dict[str, str]:
-    return {
-        name["loc"].upper(): _unescape(name["value"])
-        for name in _LOCALIZED_NAME_RE.finditer(metadata)
-    }
+def _localized_names(metadata: str) -> dict[str, LocalizedName]:
+    names: dict[str, str] = {}
+    cases: dict[str, str] = {}
+    for entry in _LOCALIZED_NAME_RE.finditer(metadata):
+        target = cases if entry["cases"] else names
+        target[entry["loc"].upper()] = _unescape(entry["value"])
+    return {loc: LocalizedName(name, cases.get(loc)) for loc, name in names.items()}
 
 
 def _scalar(raw: str) -> LoqiScalar:

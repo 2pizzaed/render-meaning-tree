@@ -39,6 +39,10 @@ from test.helpers.trace import TraceBuilder, ast_node
 
 # Код или идентификатор в имени так, как он записан в метаданных LOQI.
 _ID = '<code class=\\"id\\">%s</code>'
+_BEGIN_CASES = "начало|начала|началу|начало|началом|начале"
+_BODY_CASES = "тело|тела|телу|тело|телом|теле"
+_CALL_CASES = "вызов|вызова|вызову|вызов|вызовом|вызове"
+_ACTION_CASES = "действие|действия|действию|действие|действием|действии"
 
 BUNDLE = MessageBundle(
     {
@@ -321,6 +325,7 @@ def test_construct_gets_localized_name_with_keyword_and_line(
     assert metadata == {
         "EN.localizedName": f"loop <code>while</code> on lines {lines['while']}-{lines['break']}",
         "RU.localizedName": f"цикл <code>while</code> на строках {lines['while']}-{lines['break']}",
+        "RU.localizedNameCases": "цикл|цикла|циклу|цикл|циклом|цикле",
         "pronoun": "he",
     }
 
@@ -335,20 +340,21 @@ def test_action_prefers_own_metadata_over_construct(
 
 
 @pytest.mark.parametrize(
-    ("object_id", "en", "ru", "pronoun"),
+    ("object_id", "en", "ru", "pronoun", "cases"),
     [
-        ("while_structure_action_BEGIN_ast54", "begin of loop", "начало цикла", "it"),
-        ("while_structure_action_END_ast54", "end of loop", "завершение цикла", "he"),
+        ("while_structure_action_BEGIN_ast54", "begin of loop", "начало цикла", "it", _BEGIN_CASES),
+        ("while_structure_action_END_ast54", "end of loop", "завершение цикла", "he", "завершение|завершения|завершению|завершение|завершением|завершении"),
     ],
 )
 def test_boundary_action_names_construct_with_same_ast_id(
-    trace_loqi: str, lines: dict[str, int], object_id: str, en: str, ru: str, pronoun: str
+    trace_loqi: str, lines: dict[str, int], object_id: str, en: str, ru: str, pronoun: str, cases: str
 ) -> None:
     metadata = _object_metadata(trace_loqi, object_id)
 
     assert metadata == {
         "EN.localizedName": f"{en} <code>while</code> on lines {lines['while']}-{lines['break']}",
         "RU.localizedName": f"{ru} <code>while</code> на строках {lines['while']}-{lines['break']}",
+        "RU.localizedNameCases": cases,
         "pronoun": pronoun,
     }
 
@@ -369,6 +375,7 @@ def test_function_call_end_uses_return_phrase_and_call_code(trace_loqi: str, lin
     assert metadata == {
         "EN.localizedName": f'return to call {_ID % "foo(i)"} on line {lines["while"]}',
         "RU.localizedName": f'возврат к месту вызова {_ID % "foo(i)"} на строке {lines["while"]}',
+        "RU.localizedNameCases": "возврат|возврата|возврату|возврат|возвратом|возврате",
         "pronoun": "he",
     }
 
@@ -391,6 +398,7 @@ def test_function_body_includes_enclosing_function(trace_loqi: str) -> None:
     assert metadata == {
         "EN.localizedName": f"function body {_ID % 'foo'} on line 2",
         "RU.localizedName": f"тело функции {_ID % 'foo'} на строке 2",
+        "RU.localizedNameCases": _BODY_CASES,
         "pronoun": "it",
     }
 
@@ -403,6 +411,7 @@ def test_function_body_block_is_named_as_function_body(trace_loqi: str) -> None:
     assert _object_metadata(trace_loqi, f"construct_block_structure_ast{match[1]}") == {
         "EN.localizedName": f"function body {_ID % 'foo'} on line 2",
         "RU.localizedName": f"тело функции {_ID % 'foo'} на строке 2",
+        "RU.localizedNameCases": _BODY_CASES,
         "pronoun": "it",
     }
     begin = _object_metadata(trace_loqi, f"block_structure_action_BEGIN_ast{match[1]}")
@@ -418,6 +427,7 @@ def test_call_func_action_is_named_as_call(trace_loqi: str) -> None:
     assert metadata == {
         "EN.localizedName": f"function call {_ID % 'foo(i)'} on line 6",
         "RU.localizedName": f"вызов функции {_ID % 'foo(i)'} на строке 6",
+        "RU.localizedNameCases": _CALL_CASES,
         "pronoun": "he",
     }
 
@@ -564,6 +574,7 @@ def test_call_code_name_is_compact_bounded_and_escaped(
     assert entries == {
         "EN.localizedName": f'function call <code class="id">{expected_code}</code>',
         "RU.localizedName": f'вызов функции <code class="id">{expected_code}</code>',
+        "RU.localizedNameCases": _CALL_CASES,
         "pronoun": "he",
     }
 
@@ -589,6 +600,7 @@ def test_long_code_without_identifier_falls_back_to_statement(trace_name: str) -
     assert entries == {
         "EN.localizedName": "statement",
         "RU.localizedName": "действие",
+        "RU.localizedNameCases": _ACTION_CASES,
         "pronoun": "it",
     }
 
@@ -628,6 +640,7 @@ def test_expression_statement_does_not_inherit_nested_name(
     assert entries == {
         "EN.localizedName": short_code if source == "foo(x)" else "statement",
         "RU.localizedName": short_code if source == "foo(x)" else "действие",
+        **({} if source == "foo(x)" else {"RU.localizedNameCases": _ACTION_CASES}),
         "pronoun": "it",
     }
 
@@ -653,6 +666,7 @@ def test_trace_act_wraps_action_name_with_traced_affixes(trace_loqi: str) -> Non
     assert metadata == {
         "EN.localizedName": f"traced {action_metadata['EN.localizedName']}",
         "RU.localizedName": f"{action_metadata['RU.localizedName']} в трассе",
+        "RU.localizedNameCases": action_metadata["RU.localizedNameCases"],
         "pronoun": action_metadata["pronoun"],
     }
 
@@ -665,6 +679,7 @@ def test_action_spec_gets_name_from_own_metadata_without_line(trace_loqi: str) -
         "locale_pronoun": "it",
         "EN.localizedName": "condition",
         "RU.localizedName": "условие",
+        "RU.localizedNameCases": "условие|условия|условию|условие|условием|условии",
         "pronoun": "it",
     }
     assert "localizedName" not in str(_object_metadata(trace_loqi, "action_body"))
@@ -679,6 +694,7 @@ def test_boundary_action_spec_without_own_metadata_uses_construct_spec(trace_loq
     assert _object_metadata(trace_loqi, spec_id[1]) == {
         "EN.localizedName": "begin of loop <code>while</code>",
         "RU.localizedName": "начало цикла <code>while</code>",
+        "RU.localizedNameCases": _BEGIN_CASES,
         "pronoun": "it",
     }
 
@@ -686,7 +702,10 @@ def test_boundary_action_spec_without_own_metadata_uses_construct_spec(trace_loq
 def test_semantic_value_showing_bool_value_gets_translated_name(trace_loqi: str) -> None:
     metadata = _object_metadata(trace_loqi, "semantic_value_action_54_28_cond_2")
 
-    assert metadata == {"hint": "False", "EN.localizedName": "false", "RU.localizedName": "ложь"}
+    assert metadata == {
+        "hint": "False", "EN.localizedName": "false", "RU.localizedName": "ложь",
+        "RU.localizedNameCases": "ложь|лжи|лжи|ложь|ложью|лжи",
+    }
 
 
 def test_semantic_value_name_copies_own_hint_for_every_language() -> None:

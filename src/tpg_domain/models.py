@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, TextIO
 
+from src.helpers.grammar_case import LocalizedName
+
 type TpgProject = Literal["model", "reasoner"]
 type DomainBuildMethod = Literal["LOQI", "RDF"]
 
@@ -314,22 +316,23 @@ def _variable_value_to_str(value: Any) -> str:
     return str(value)
 
 
-def variable_localized_name(value: Any, loc_code: str) -> str:
+def variable_localized_name(value: Any, loc_code: str) -> LocalizedName:
     if not isinstance(value, dict):
-        return str(value)
+        return LocalizedName(str(value))
     localized = _metadata_localized_value(value.get("metadata"), "localizedName", loc_code)
     if localized is not None:
-        return localized
+        cases = _metadata_localized_value(value.get("metadata"), "localizedNameCases", loc_code, fallback=False)
+        return LocalizedName(localized, cases)
     object_name = value.get("object_name")
     if object_name is not None:
-        return str(object_name)
+        return LocalizedName(str(object_name))
     repr_name = value.get("repr_name")
     if repr_name is not None:
-        return str(repr_name)
-    return str(value)
+        return LocalizedName(str(repr_name))
+    return LocalizedName(str(value))
 
 
-def _metadata_localized_value(metadata: Any, name: str, loc_code: str) -> str | None:
+def _metadata_localized_value(metadata: Any, name: str, loc_code: str, *, fallback: bool = True) -> str | None:
     if not isinstance(metadata, list):
         return None
     grouped: dict[str | None, list[str]] = {}
@@ -340,12 +343,9 @@ def _metadata_localized_value(metadata: Any, name: str, loc_code: str) -> str | 
             and entry.get("value") is not None
         ):
             grouped.setdefault(entry.get("locCode"), []).append(str(entry.get("value")))
-    values = (
-        grouped.get(loc_code)
-        or grouped.get(loc_code.lower())
-        or grouped.get(None)
-        or [value for entries in grouped.values() for value in entries]
-    )
+    values = grouped.get(loc_code) or grouped.get(loc_code.upper()) or grouped.get(loc_code.lower())
+    if not values and fallback:
+        values = grouped.get(None) or [value for entries in grouped.values() for value in entries]
     return values[0] if values else None
 
 

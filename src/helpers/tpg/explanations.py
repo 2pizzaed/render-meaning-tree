@@ -26,12 +26,14 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
+from src.helpers.grammar_case import LocalizedName
 from src.helpers.templating import (
     interpolate,
     modifiers_for_language,
     referenced_variables,
     split_reference,
 )
+from src.helpers.tpg.loqi_values import LoqiPropertyResolver
 from src.tpg_domain import ReasoningResult, variable_localized_name
 
 MAX_SIMILAR_EXPLANATION_COUNT = 3
@@ -294,8 +296,7 @@ def flatten_explanation_texts(
     / ``${name}`` with the variable's localized name for ``loc_code`` and
     paths like ``${name->rel.prop}`` with the value ``properties`` gives (see
     :func:`_leaf_variables`): the leaf's own variable snapshot takes precedence
-    over ``variables``. ``[case='р']`` declines the substituted name for ``RU``
-    and keeps it unchanged for other localizations.
+    over ``variables``. ``[case='р']`` uses the explicit LOQI case forms for ``RU``.
     """
     lines: list[str] = []
     ctx = _RenderContext(loc_code, more_label, variables, properties)
@@ -390,9 +391,12 @@ def _leaf_variables(
     snapshot = element.get("variables") if element is not None else None
     if isinstance(snapshot, dict):
         objects.update({str(name): value for name, value in snapshot.items()})
-    values = {
-        name: variable_localized_name(value, ctx.loc_code) for name, value in objects.items()
-    }
+    values: dict[str, str] = {}
+    for name, value in objects.items():
+        localized = variable_localized_name(value, ctx.loc_code)
+        if isinstance(ctx.properties, LoqiPropertyResolver) and isinstance(value, dict):
+            localized = ctx.properties.inherit_name(localized, str(value.get("type", "")), ctx.loc_code)
+        values[name] = localized
     if ctx.properties is not None:
         for reference in referenced_variables(template):
             name, relationships, prop = split_reference(reference)
@@ -401,7 +405,7 @@ def _leaf_variables(
                     _variable_identity(objects[name]), relationships, prop, ctx.loc_code
                 )
                 if value is not None:
-                    values[reference] = value
+                    values[reference] = value if isinstance(value, LocalizedName) else LocalizedName(value)
     return values
 
 

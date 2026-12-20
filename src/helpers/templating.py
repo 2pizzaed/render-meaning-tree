@@ -40,7 +40,7 @@ from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Any
 
-from src.helpers.grammar_case import GrammaticalCase, decline
+from src.helpers.grammar_case import GrammaticalCase, LocalizedName, decline
 
 _IDENTIFIER = r"[A-Za-z_$][A-Za-z0-9_$]*"
 _STRING = r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\""
@@ -95,7 +95,8 @@ def case_modifier(text: str, case: object) -> str:
     ``case`` is a Russian case letter or a pymorphy3 grammeme (see
     :meth:`~src.helpers.grammar_case.GrammaticalCase.parse`).
     """
-    return decline(text, GrammaticalCase.parse(str(case)))
+    parsed = GrammaticalCase.parse(str(case))
+    return text.in_case(parsed) if isinstance(text, LocalizedName) else decline(text, parsed)
 
 
 DEFAULT_MODIFIERS: Mapping[str, Modifier] = {"case": case_modifier}
@@ -145,7 +146,10 @@ def interpolate(
     def _evaluate(content: str) -> str | None:
         """Value of braced content: a supplied reference or a registered function call."""
         if _REFERENCE_RE.match(content):
-            return str(variables[content]) if content in variables else None
+            if content not in variables:
+                return None
+            value = variables[content]
+            return value if isinstance(value, str) else str(value)
         call = _CALL_RE.match(content)
         if call is None or (function := functions.get(call["function"])) is None:
             return None

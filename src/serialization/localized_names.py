@@ -1,6 +1,6 @@
 """Локализованные имена объектов промежуточного LOQI-представления.
 
-Декоратор добавляет объектам метаданные ``<LANG>.localizedName`` и ``pronoun``.
+Декоратор добавляет объектам метаданные ``<LANG>.localizedName``, ``RU.localizedNameCases`` и ``pronoun``.
 Какие объекты получают имя и откуда берутся его части, определяет реестр
 резолверов ``тип LOQI-объекта → функция``. Чтобы поддержать новый класс,
 достаточно написать резолвер и добавить его в ``DEFAULT_NAME_RESOLVERS``.
@@ -64,7 +64,7 @@ from html import escape
 from typing import Any, cast
 
 from src.ast_managers import CodeManager
-from src.helpers.grammar_case import GrammaticalCase, decline
+from src.helpers.grammar_case import GrammaticalCase, decline, localized_name_cases
 from src.helpers.templating import interpolate, modifiers_for_language
 from src.localization import RESOURCES_DIR, MessageBundle
 from src.model.rules import (
@@ -379,9 +379,8 @@ def localized_names_decorator(
             resolver = resolvers.get(obj.type_name)
             name = resolver(obj, ctx) if resolver is not None else None
             if isinstance(name, str):
-                obj.metadata.extend(
-                    LoqiMetadataEntry(name=localized_name_key(lang), value=name) for lang in target_languages
-                )
+                for lang in target_languages:
+                    obj.metadata.extend(_name_entries(lang, name))
             elif name is not None:
                 obj.metadata.extend(localized_name_entries(name, bundle, target_languages, ctx))
 
@@ -424,17 +423,22 @@ def localized_name_entries(
     elif metadata.identifier:
         identifier = ctx.identifier(parts.ast_id)
     ast_code = ctx.node_code(parts.ast_id) if metadata.raw_explanation is not None else ""
-    entries = [
-        LoqiMetadataEntry(
-            name=localized_name_key(lang),
-            value=format_localized_name(
-                parts, bundle, lang, line=line, line_end=line_end, identifier=identifier, ast_code=ast_code
-            ),
+    entries: list[LoqiMetadataEntry] = []
+    for lang in languages:
+        name = format_localized_name(
+            parts, bundle, lang, line=line, line_end=line_end, identifier=identifier, ast_code=ast_code
         )
-        for lang in languages
-    ]
+        entries.extend(_name_entries(lang, name))
     if parts.pronoun is not None:
         entries.append(LoqiMetadataEntry(name="pronoun", value=parts.pronoun))
+    return entries
+
+
+def _name_entries(lang: str, name: str) -> list[LoqiMetadataEntry]:
+    """Метаданные готового имени и его русских падежных форм."""
+    entries = [LoqiMetadataEntry(name=localized_name_key(lang), value=name)]
+    if lang.upper() == "RU" and (cases := localized_name_cases(name)) is not None:
+        entries.append(LoqiMetadataEntry(name="RU.localizedNameCases", value=cases))
     return entries
 
 

@@ -115,6 +115,7 @@ uv run pyright
 | `uv run render-construct-automaton` | автомат переходов конструкции по правилам из `src/resources/constructs.yml` |
 | `uv run tree-loqi-to-xml` | перевести дерево TPG/LOQI в XML для диагностики синтаксиса |
 | `uv run validate-dsm` | проверить модель домена (DomainSolvingModel) |
+| `uv run python -m src.cli.add_localized_name_cases FILE [FILE ...] [--write]` | сформировать отсутствующие `RU.localizedNameCases` в LOQI; вывести diff или применить изменения с `--write` |
 
 Структура:
 

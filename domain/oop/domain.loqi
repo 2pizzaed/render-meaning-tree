@@ -1,34 +1,42 @@
 enum InterruptionType {
 	break [
 		RU.localizedName = "выход по break" ;
+		RU.localizedNameCases = "выход|выхода|выходу|выход|выходом|выходе" ;
 		EN.localizedName = "break" ;
 	],
 	continue [
 		RU.localizedName = "прерывание итерации цикла" ;
+		RU.localizedNameCases = "прерывание|прерывания|прерыванию|прерывание|прерыванием|прерывании" ;
 		EN.localizedName = "continue" ;
 	],
 	return [
 		RU.localizedName = "возврат из функции" ;
+		RU.localizedNameCases = "возврат|возврата|возврату|возврат|возвратом|возврате" ;
 		EN.localizedName = "return" ;
 	],
 	exception [
 		RU.localizedName = "исключение" ;
+		RU.localizedNameCases = "исключение|исключения|исключению|исключение|исключением|исключении" ;
 		EN.localizedName = "exception" ;
 	],
 	fatal [
 		RU.localizedName = "падение программы с ошибкой"; 
+		RU.localizedNameCases = "падение|падения|падению|падение|падением|падении" ;
 		EN.localizedName = "fatal error" ;
 	],
 	any [
 		RU.localizedName = "любое" ;
+		RU.localizedNameCases = "любое|любого|любому|любое|любым|любом" ;
 		EN.localizedName = "any" ;
 	],
 	none [
 		RU.localizedName = "обычное выполнение" ;
+		RU.localizedNameCases = "обычное выполнение|обычного выполнения|обычному выполнению|обычное выполнение|обычным выполнением|обычном выполнении" ;
 		EN.localizedName = "usual flow" ;
 	],
 } [
 	RU.localizedName = "тип прерывания" ;
+	RU.localizedNameCases = "тип|типа|типу|тип|типом|типе" ;
 	EN.localizedName = "interruption type" ;
 ]
 
@@ -40,15 +48,18 @@ enum CallStackAction {
 	],
 	add_frame [
 		RU.localizedName = "добавление фрейма функции" ;
+		RU.localizedNameCases = "добавление|добавления|добавлению|добавление|добавлением|добавлении" ;
 		EN.localizedName = "add frame" ;
 	
 	],
 	drop_frame [
 		RU.localizedName = "удаление фрейма функции" ;
+		RU.localizedNameCases = "удаление|удаления|удалению|удаление|удалением|удалении" ;
 		EN.localizedName = "drop frame" ;
 	],
 } [
 	RU.localizedName = "действие стека вызовов" ;
+	RU.localizedNameCases = "действие|действия|действию|действие|действием|действии" ;
 	EN.localizedName = "call stack action" ;
 ]
 
@@ -67,24 +78,29 @@ enum InterruptionStackAction {
 	],
 } [
 	RU.localizedName = "действие стека прерываний" ;
+	RU.localizedNameCases = "действие|действия|действию|действие|действием|действии" ;
 	EN.localizedName = "interruption stack action" ;
 ]
 
 enum TypeKind {
 	value [
 		RU.localizedName = "тип, хранимый по значению" ;
+		RU.localizedNameCases = "тип, хранимый|типа, хранимого|типу, хранимому|тип, хранимый|типом, хранимым|типе, хранимом" ;
 		EN.localizedName = "value type" ;
 	],
 	pointer [
 		RU.localizedName = "тип, передаваемый по указателю" ;
+		RU.localizedNameCases = "тип, передаваемый|типа, передаваемого|типу, передаваемому|тип, передаваемый|типом, передаваемым|типе, передаваемом" ;
 		EN.localizedName = "pointer type" ;
 	],
 	reference [
 		RU.localizedName = "ссылочный тип" ;
+		RU.localizedNameCases = "ссылочный тип|ссылочного типа|ссылочному типу|ссылочный тип|ссылочным типом|ссылочном типе" ;
 		EN.localizedName = "reference type" ;
 	],
 } [
 	RU.localizedName = "представление типа в памяти" ;
+	RU.localizedNameCases = "представление|представления|представлению|представление|представлением|представлении" ;
 	EN.localizedName = "type memory representation" ;
 ]
 
@@ -95,54 +111,66 @@ enum TypeMatchingKind {
 	],
 	strict [
 		RU.localizedName = "строгое соответствие" ;
+		RU.localizedNameCases = "строгое соответствие|строгого соответствия|строгому соответствию|строгое соответствие|строгим соответствием|строгом соответствии" ;
 		EN.localizedName = "strict matching" ;
 	],
 	compatible [
 		RU.localizedName = "полное соответствие (включая наследников)" ;
+		RU.localizedNameCases = "полное соответствие|полного соответствия|полному соответствию|полное соответствие|полным соответствием|полном соответствии" ;
 		EN.localizedName = "full matching" ;
 	]
 } [
 	RU.localizedName = "виды совместимости двух типов" ;
+	RU.localizedNameCases = "виды|видов|видам|виды|видами|видах" ;
 	EN.localizedName = "type matching kind" ;
 ]
 
 enum MethodDispatchKind {
 	unknown [
 		RU.localizedName = "неизвестный способ диспетчеризации" ;
+		RU.localizedNameCases = "неизвестный способ|неизвестного способа|неизвестному способу|неизвестный способ|неизвестным способом|неизвестном способе" ;
 		EN.localizedName = "unknown dispatch" ;
 	],
 	static [
 		RU.localizedName = "вызов свободной функции или статического метода" ;
+		RU.localizedNameCases = "вызов|вызова|вызову|вызов|вызовом|вызове" ;
 		EN.localizedName = "free function or static method call" ;
 	],
 	non_virtual [
 		RU.localizedName = "вызов невиртуального метода экземпляра" ;
+		RU.localizedNameCases = "вызов|вызова|вызову|вызов|вызовом|вызове" ;
 		EN.localizedName = "non-virtual instance method call" ;
 	],
 	virtual [
 		RU.localizedName = "вызов виртуального метода" ;
+		RU.localizedNameCases = "вызов|вызова|вызову|вызов|вызовом|вызове" ;
 		EN.localizedName = "virtual method call" ;
 	],
 } [
 	RU.localizedName = "способ диспетчеризации вызова" ;
+	RU.localizedNameCases = "способ|способа|способу|способ|способом|способе" ;
 	EN.localizedName = "call dispatch kind" ;
 ]
 
 enum ValueCategory {
 	unknown [
 		RU.localizedName = "неизвестная категория выражения" ;
+		RU.localizedNameCases = "неизвестная категория|неизвестной категории|неизвестной категории|неизвестную категорию|неизвестной категорией|неизвестной категории" ;
 		EN.localizedName = "unknown value category" ;
 	],
 	lvalue [
 		RU.localizedName = "выражение, обозначающее объект (lvalue)" ;
+		RU.localizedNameCases = "выражение, обозначающее|выражения, обозначающего|выражению, обозначающему|выражение, обозначающее|выражением, обозначающим|выражении, обозначающем" ;
 		EN.localizedName = "lvalue expression" ;
 	],
 	rvalue [
 		RU.localizedName = "выражение со значением или объектом для перемещения (rvalue)" ;
+		RU.localizedNameCases = "выражение|выражения|выражению|выражение|выражением|выражении" ;
 		EN.localizedName = "rvalue expression" ;
 	],
 } [
 	RU.localizedName = "категория значения выражения" ;
+	RU.localizedNameCases = "категория|категории|категории|категорию|категорией|категории" ;
 	EN.localizedName = "expression value category" ;
 ]
 
@@ -151,62 +179,77 @@ enum ValueCategory {
 enum StructureType {
 	statement [
 		RU.localizedName = "оператор" ;
+		RU.localizedNameCases = "оператор|оператора|оператору|оператор|оператором|операторе" ;
 		EN.localizedName = "statement" ;
 	],
 	program [
 		RU.localizedName = "программа" ;
+		RU.localizedNameCases = "программа|программы|программе|программу|программой|программе" ;
 		EN.localizedName = "program" ;
 	],
 	block [
 		RU.localizedName = "блок кода" ;
+		RU.localizedNameCases = "блок|блока|блоку|блок|блоком|блоке" ;
 		EN.localizedName = "code block" ;
 	],
 	case_block [
 		RU.localizedName = "тело ветки выбора" ;
+		RU.localizedNameCases = "тело|тела|телу|тело|телом|теле" ;
 		EN.localizedName = "case body" ;
 	],
 	alternative [
 		RU.localizedName = "ветвление" ;
+		RU.localizedNameCases = "ветвление|ветвления|ветвлению|ветвление|ветвлением|ветвлении" ;
 		EN.localizedName = "alternative" ;
 	],
 	loop [
 		RU.localizedName = "цикл" ;
+		RU.localizedNameCases = "цикл|цикла|циклу|цикл|циклом|цикле" ;
 		EN.localizedName = "loop" ;
 	],
 	try_catch [
 		RU.localizedName = "обработка исключений" ;
+		RU.localizedNameCases = "обработка|обработки|обработке|обработку|обработкой|обработке" ;
 		EN.localizedName = "exception handling" ;
 	],
 	call [
 		RU.localizedName = "вызов функции" ;
+		RU.localizedNameCases = "вызов|вызова|вызову|вызов|вызовом|вызове" ;
 		EN.localizedName = "function call" ;
 	],
 	function [
 		RU.localizedName = "функция" ;
+		RU.localizedNameCases = "функция|функции|функции|функцию|функцией|функции" ;
 		EN.localizedName = "function" ;
 	],
 	method [
 		RU.localizedName = "метод" ;
+		RU.localizedNameCases = "метод|метода|методу|метод|методом|методе" ;
 		EN.localizedName = "method" ;
 	],
 	static_method [
 		RU.localizedName = "статический метод" ;
+		RU.localizedNameCases = "статический метод|статического метода|статическому методу|статический метод|статическим методом|статическом методе" ;
 		EN.localizedName = "static method" ;
 	],
 	constructor [
 		RU.localizedName = "конструктор" ;
+		RU.localizedNameCases = "конструктор|конструктора|конструктору|конструктор|конструктором|конструкторе" ;
 		EN.localizedName = "constructor" ;
 	],
 	destructor [
 		RU.localizedName = "деструктор" ;
+		RU.localizedNameCases = "деструктор|деструктора|деструктору|деструктор|деструктором|деструкторе" ;
 		EN.localizedName = "destructor" ;
 	],
 	throw [
 		RU.localizedName = "выброс исключения" ;
+		RU.localizedNameCases = "выброс|выброса|выбросу|выброс|выбросом|выбросе" ;
 		EN.localizedName = "throw" ;
 	],
 } [
 	RU.localizedName = "тип структуры" ;
+	RU.localizedNameCases = "тип|типа|типу|тип|типом|типе" ;
 	EN.localizedName = "structure type" ;
 ]
 
@@ -214,6 +257,7 @@ class AbstractSpec {
     // класс спецификаций (т.е. правил предметной области, задействованных при решении)
 } [
 	RU.localizedName = "абстрактная спецификация" ;
+	RU.localizedNameCases = "абстрактная спецификация|абстрактной спецификации|абстрактной спецификации|абстрактную спецификацию|абстрактной спецификацией|абстрактной спецификации" ;
 	EN.localizedName = "abstract specification" ;
 ]
 
@@ -228,6 +272,7 @@ class Constraint {
 	rel strictAllowedFor(Type); // ограничение разрешает только указанные типы
 } [
 	RU.localizedName = "ограничение" ;
+	RU.localizedNameCases = "ограничение|ограничения|ограничению|ограничение|ограничением|ограничении" ;
 	EN.localizedName = "constraint" ;
 ]
 
@@ -239,6 +284,7 @@ class Effect {
 	obj prop interruption_stack: InterruptionStackAction ;
 } [
 	RU.localizedName = "эффект" ;
+	RU.localizedNameCases = "эффект|эффекта|эффекту|эффект|эффектом|эффекте" ;
 	EN.localizedName = "effect" ;
 ]
 
@@ -262,6 +308,7 @@ class ActionSpec : AbstractSpec {
 	rel hasEffects(Effect) : {* -> 1} ; // нужен только для отслеживания завершения прерываний (но в переходы также встраивается, поэтому применяется только в прерываниях!!)
 } [
 	RU.localizedName = "спецификация действия" ;
+	RU.localizedNameCases = "спецификация|спецификации|спецификации|спецификацию|спецификацией|спецификации" ;
 	EN.localizedName = "action specification" ;
 ]
 
@@ -277,6 +324,7 @@ class ActionSpecChainPlaceholder {
 	rel isFurtherFromThan(ActionSpecChainPlaceholder, ActionSpecChainPlaceholder) : further to beforeOf ;
 } [
 	RU.localizedName = "порядок спецификации действий" ;
+	RU.localizedNameCases = "порядок|порядка|порядку|порядок|порядком|порядке" ;
 	EN.localizedName = "action specification ordered chain" ;
 ]
 
@@ -290,6 +338,7 @@ class TransitionSpec : AbstractSpec {
 	rel hasEffects(Effect): {* -> 1};
 } [
 	RU.localizedName = "спецификация перехода" ;
+	RU.localizedNameCases = "спецификация|спецификации|спецификации|спецификацию|спецификацией|спецификации" ;
 	EN.localizedName = "transition specification" ;
 ]
 
@@ -311,6 +360,7 @@ class ConstructSpec : AbstractSpec {
 	// rel hasEffects(Effect): {* -> 1} ; не нужно т.к. этот эффект автоматически привязывается к ActionSpec этого конструкта с ролью END (см. ActionSpec->hasEffects)
 } [
 	RU.localizedName = "спецификация конструкции" ;
+	RU.localizedNameCases = "спецификация|спецификации|спецификации|спецификацию|спецификацией|спецификации" ;
 	EN.localizedName = "construct specification" ;
 ]
 
@@ -325,6 +375,7 @@ class ASTEntity {
     rel hasValue(SemanticValue) ;
 } [
 	RU.localizedName = "сущность, связанная с AST" ;
+	RU.localizedNameCases = "сущность, связанная|сущности, связанной|сущности, связанной|сущность, связанную|сущностью, связанной|сущности, связанной" ;
 	EN.localizedName = "AST-related entity" ;
 ]
 
@@ -341,6 +392,7 @@ class Type : ASTEntity {
 	rel implicitlyCastsTo(Type) ; // тип может быть приведен неявно к другому
 } [
 	RU.localizedName = "тип данных" ;
+	RU.localizedNameCases = "тип|типа|типу|тип|типом|типе" ;
 	EN.localizedName = "type" ;
 ]
 
@@ -360,6 +412,7 @@ class CallArgument {
 	rel isFurtherFromThan(CallArgument, CallArgument) : further to beforeOf ;
 } [
 	RU.localizedName = "аргумент вызова" ;
+	RU.localizedNameCases = "аргумент|аргумента|аргументу|аргумент|аргументом|аргументе" ;
 	EN.localizedName = "call argument" ;
 ]
 
@@ -378,6 +431,7 @@ class CallSignature {
 	rel belongsToCall(ConcreteConstruct): {* -> 1} ; // место вызова фактической сигнатуры; вместо связи с телом
 } [
 	RU.localizedName = "прототип вызова" ;
+	RU.localizedNameCases = "прототип|прототипа|прототипу|прототип|прототипом|прототипе" ;
 	EN.localizedName = "call prototype signature" ;
 ]
 
@@ -397,6 +451,7 @@ class SemanticValue {
 	rel isFurtherFromThan(SemanticValue, SemanticValue) : further to beforeOf ;
 } [
 	RU.localizedName = "значение времени выполнения" ;
+	RU.localizedNameCases = "значение|значения|значению|значение|значением|значении" ;
 	EN.localizedName = "runtime value" ;
 ]
 
@@ -409,6 +464,7 @@ class ConcreteConstruct : ASTEntity {
 	rel hasAncestor(ConcreteConstruct) : transitive to hasParent ; // все конструкты-предки (транзитивное замыкание hasParent)
 } [
 	RU.localizedName = "конструкция" ;
+	RU.localizedNameCases = "конструкция|конструкции|конструкции|конструкцию|конструкцией|конструкции" ;
 	EN.localizedName = "construct" ;
 ]
 
@@ -427,6 +483,7 @@ class ConcreteAction : ASTEntity {
 	rel isFurtherFromThan(ConcreteAction, ConcreteAction) : further to beforeOf ;
 } [
 	RU.localizedName = "действие" ;
+	RU.localizedNameCases = "действие|действия|действию|действие|действием|действии" ;
 	EN.localizedName = "action" ;
 ]
 
@@ -451,6 +508,7 @@ class TraceAct {
 	rel isFurtherFromThan(TraceAct, TraceAct) : further to beforeOf ;
 } [
 	RU.localizedName = "действие в трассе" ;
+	RU.localizedNameCases = "действие|действия|действию|действие|действием|действии" ;
 	EN.localizedName = "trace act" ;
 ]
 
@@ -461,6 +519,7 @@ class TraceState {
 	rel hasSuspended(SuspendedInterruption) : {* -> 1}; // вершина стека отложенных прерываний (текущее прерывание в стеке не лежит)
 } [
 	RU.localizedName = "состояние трассировки" ;
+	RU.localizedNameCases = "состояние|состояния|состоянию|состояние|состоянием|состоянии" ;
 	EN.localizedName = "trace state" ;
 ]
 
@@ -472,6 +531,7 @@ class SuspendedInterruption {
 	rel below(SuspendedInterruption) : {* -> 1}; // следующий элемент стека
 } [
 	RU.localizedName = "отложенное прерывание" ;
+	RU.localizedNameCases = "отложенное прерывание|отложенного прерывания|отложенному прерыванию|отложенное прерывание|отложенным прерыванием|отложенном прерывании" ;
 	EN.localizedName = "suspended interruption" ;
 ]
 
@@ -480,6 +540,7 @@ class TraceConfigSpec {
 	obj prop skip_steps_after: int ; // > 0: после M-го шага студента (непрозрачного действия, корневой акт не считается) тренажёр сам выполняет оставшиеся шаги
 } [
 	RU.localizedName = "конфигурация трассировки" ;
+	RU.localizedNameCases = "конфигурация|конфигурации|конфигурации|конфигурацию|конфигурацией|конфигурации" ;
 	EN.localizedName = "trace configuration" ;
 ]
 
@@ -487,6 +548,7 @@ obj TraceConfig : TraceConfigSpec {
 	stop_on_opaque = true ;
 } [
 	RU.localizedName = "глобальная конфигурация трассировки" ;
+	RU.localizedNameCases = "глобальная конфигурация|глобальной конфигурации|глобальной конфигурации|глобальную конфигурацию|глобальной конфигурацией|глобальной конфигурации" ;
 	EN.localizedName = "global trace configuration" ;
 ] 
 

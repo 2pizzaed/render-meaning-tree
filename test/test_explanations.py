@@ -12,6 +12,7 @@ from src.helpers.tpg.explanations import (
     collect_explanations_from_trace,
     flatten_explanation_texts,
 )
+from src.helpers.tpg.loqi_values import LoqiPropertyResolver
 
 NAMES = {"A": "условие на строке 2", "C": "цикл <code>while</code>"}
 
@@ -88,12 +89,15 @@ def test_escape_is_kept_when_unescape_is_off() -> None:
     assert interpolate("\\$A ${A}", NAMES, unescape=False) == "\\$A условие на строке 2"
 
 
-def _obj(object_name: str, ru_name: str) -> dict[str, Any]:
+def _obj(object_name: str, ru_name: str, cases: str | None = None) -> dict[str, Any]:
+    metadata = [{"name": "localizedName", "locCode": "RU", "value": ru_name}]
+    if cases is not None:
+        metadata.append({"name": "localizedNameCases", "locCode": "RU", "value": cases})
     return {
         "repr_name": object_name,
         "object_name": object_name,
         "type": "ConcreteConstruct",
-        "metadata": [{"name": "localizedName", "locCode": "RU", "value": ru_name}],
+        "metadata": metadata,
     }
 
 
@@ -111,7 +115,10 @@ def _conclude(variables: dict[str, Any]) -> dict[str, Any]:
 
 def test_leaf_text_uses_its_own_variable_snapshot() -> None:
     """Один conclude-узел на двух итерациях цикла агрегации — два разных объекта C."""
-    levels = [_obj("construct_if", "ветвление"), _obj("construct_block", "блок кода")]
+    levels = [
+        _obj("construct_if", "ветвление", "ветвление|ветвления|ветвлению|ветвление|ветвлением|ветвлении"),
+        _obj("construct_block", "блок кода", "блок|блока|блоку|блок|блоком|блоке"),
+    ]
     trace = {
         "branchResult": "ERROR",
         "elements": [
@@ -142,6 +149,28 @@ def test_case_modifier_keeps_name_outside_russian() -> None:
     tree = collect_explanations_from_trace(ExplanationType.ERROR, {"branchResult": "ERROR", "elements": [element]})
 
     assert flatten_explanation_texts(tree, loc_code="EN", variables={}) == ["ветвление is open."]
+
+
+def test_explanation_does_not_guess_missing_case_forms() -> None:
+    element = _conclude({"C": _obj("construct_if", "ветвление")})
+    tree = collect_explanations_from_trace(ExplanationType.ERROR, {"branchResult": "ERROR", "elements": [element]})
+
+    assert flatten_explanation_texts(tree, loc_code="RU", variables={}) == ["Выполнение ветвление не завершено."]
+
+
+def test_explanation_inherits_case_forms_from_matching_class() -> None:
+    element = _conclude({"C": _obj("construct_block", "блок кода")})
+    tree = collect_explanations_from_trace(ExplanationType.ERROR, {"branchResult": "ERROR", "elements": [element]})
+    properties = LoqiPropertyResolver("", '''
+class ConcreteConstruct [
+    RU.localizedName = "блок";
+    RU.localizedNameCases = "блок|блока|блоку|блок|блоком|блоке";
+]
+''')
+
+    assert flatten_explanation_texts(tree, loc_code="RU", variables={}, properties=properties) == [
+        "Выполнение блока кода не завершено.",
+    ]
 
 
 def test_property_of_snapshot_variable_is_resolved_for_its_object() -> None:

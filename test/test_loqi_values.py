@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from src.helpers.templating import interpolate
 from src.helpers.tpg.loqi_values import (
     EnumLiteral,
     LoqiPropertyResolver,
@@ -13,6 +14,7 @@ enum InterruptionType {
     // комментарий с "кавычками" и [скобками]
     break [
         RU.localizedName = "прерывание цикла" ;
+        RU.localizedNameCases = "прерывание|прерывания|прерыванию|прерывание|прерыванием|прерывании" ;
         EN.localizedName = "break" ;
     ],
     none [
@@ -23,6 +25,12 @@ enum InterruptionType {
 ]
 
 enum OptionalBool { `true`, `null` }
+
+class Action [
+    RU.localizedName = "условие" ;
+    RU.localizedNameCases = "условие|условия|условию|условие|условием|условии" ;
+]
+class ConcreteAction : Action
 """
 
 SITUATION = """
@@ -115,3 +123,14 @@ def test_resolver_follows_relationships() -> None:
     assert resolve("act_1", ("directlyBeforeOf",), None, "RU") is None
     assert resolve("act_1", ("isBetween",), None, "RU") is None
     assert resolve("action_1", ("hasValue", "hasValue"), "bool_value", "RU") is None
+
+
+def test_resolver_uses_enum_case_forms_and_inherits_matching_object_forms() -> None:
+    resolve = LoqiPropertyResolver(SITUATION, DOMAIN)
+    values = {
+        "S.mode": resolve("trace_state", (), "interruption_mode", "RU"),
+        "A->hasAction": resolve("act_1", ("hasAction",), None, "RU"),
+    }
+    assert interpolate("${S.mode}[case='р'], ${A->hasAction}[case='т']", values) == (
+        'прерывания цикла, условием "x" [на строке 2]'
+    )

@@ -54,6 +54,23 @@ def ast_type_name(node: Node, *, ignore_const: bool = False) -> str:
     return ("const " if node.get("is_const") and not ignore_const else "") + name
 
 
+def ast_parent_types(declaration: Node) -> list[Node]:
+    """Получить непосредственных предков из текущего и прежнего форматов MT."""
+    parents = declaration.get("parents")
+    result: list[Node] = []
+    if isinstance(parents, list):
+        for parent in parents:
+            if isinstance(parent, dict) and parent.get("type") == "inheritance_specifier":
+                parent = parent.get("parent_type")
+            if (
+                isinstance(parent, dict)
+                and isinstance(parent.get("type"), str)
+                and isinstance(parent.get("id"), int)
+            ):
+                result.append(cast(Node, parent))
+    return result
+
+
 @runtime_checkable
 class Observation(Protocol):
     """
@@ -497,6 +514,8 @@ class CodeManager:
         resolved_id = call.get("resolved_declaration_id")
         if isinstance(resolved_id, int):
             return self._procedure_definition_by_id(resolved_id)
+        if call.get("resolution_issue") or call.get("qualifier"):
+            return None
         callee = call.get("method_name") or call.get("function")
         owner = self.call_owner_type(call_id)
         name = self._scope_node_name(
@@ -544,13 +563,10 @@ class CodeManager:
                         isinstance(type_node, dict)
                         and self._scope_node_name(type_node.get("name")) == owner_name
                     ):
-                        parent_types = node.get("parents", [])
-                        if isinstance(parent_types, list):
-                            parents.extend(
-                                self._scope_node_name(parent.get("name"))
-                                for parent in parent_types
-                                if isinstance(parent, dict)
-                            )
+                        parents.extend(
+                            self._scope_node_name(parent.get("name"))
+                            for parent in ast_parent_types(node)
+                        )
             if found_name:
                 # До TPG-связывания неоднозначную перегрузку не выбираем произвольно.
                 if len(candidates) != 1:
@@ -677,17 +693,14 @@ class CodeManager:
         for name in pending:
             for node in self.nodes_cache.values():
                 declared = node.get("type_node")
-                parents = node.get("parents")
                 if (
                     not isinstance(declared, dict)
                     or ast_type_name(cast(Node, declared)) != name
-                    or not isinstance(parents, list)
                 ):
                     continue
-                for parent in parents:
-                    if isinstance(parent, dict) and (
-                        parent_name := ast_type_name(cast(Node, parent))
-                    ) not in names:
+                for parent in ast_parent_types(node):
+                    parent_name = ast_type_name(parent)
+                    if parent_name not in names:
                         names.add(parent_name)
                         pending.append(parent_name)
         return names
@@ -700,9 +713,10 @@ class CodeManager:
         receiver = call.get("receiver")
         resolved_id = call.get("resolved_declaration_id")
         resolved = self.get_node_by_id(resolved_id) if isinstance(resolved_id, int) else None
-        if isinstance(receiver, dict) and receiver.get("type") == "super_class_reference":
-            # super.f(), super().f(), C++ A::f(): у узла super нет типа, класс предка
-            # известен только по методу, в который MT разрешил вызов.
+        if call.get("qualifier") or (
+            isinstance(receiver, dict) and receiver.get("type") == "super_class_reference"
+        ):
+            # Явное обращение к реализации предка использует класс выбранного MT метода.
             type_node = self.procedure_owner_type(resolved) if resolved else None
         elif isinstance(receiver, dict) and isinstance(
             receiver_id := receiver.get("id"), int

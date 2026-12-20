@@ -122,6 +122,53 @@ SITUATIONS = [
         _PYTHON_OVERRIDE + " def g(self):\n  self.f()\n  super().f()\nb = B()\nb.g()\n",
         ["B.g()", "B.f()", "A.f()"],
     ),
+    _case(
+        "qualified_receiver_calls-cpp",
+        "c++",
+        _CPP_VIRTUAL + "B b; B* p = new B(); int x = b.A::f(); int y = p->A::f();",
+        ["A.f()", "A.f()"],
+    ),
+    _case(
+        "virtual_base-cpp",
+        "c++",
+        "struct A { int f() {return 1;} }; struct B : virtual A {};\n"
+        "B* b = new B(); int r = b->f();",
+        ["A.f()"],
+    ),
+    _case(
+        "qualified_interface_super-java",
+        "java",
+        _java(
+            "interface I { default int f() {return 1;} } "
+            "class A implements I { public int f() {return I.super.f();} }",
+            "A a = new A(); a.f();",
+        ),
+        ["A.f()", "I.f()"],
+    ),
+    _case(
+        "ambiguous_diamond-cpp",
+        "c++",
+        "struct A { int f() {return 1;} }; struct B : A {}; struct C : A {}; "
+        "struct D : B, C {};\nD* d = new D(); int r = d->f();",
+        [],
+        "неоднозначный вызов",
+    ),
+    _case(
+        "receiver_dependent_super-python",
+        "python",
+        "class A:\n def f(self):\n  return 1\n"
+        "class B(A):\n def f(self):\n  return super().f()\n"
+        "class C(A):\n def f(self):\n  return 3\nclass D(B, C):\n pass\nr = D().f()\n",
+        ["B.f()", "C.f()"],
+        "выбор метода зависит от класса объекта",
+    ),
+    _case(
+        "multiple_parents-python",
+        "python",
+        "class A:\n def f(self):\n  return 1\nclass B:\n pass\nclass C(A, B):\n pass\nr = C().f()\n",
+        ["A.f()"],
+        "у типа C несколько прямых предков",
+    ),
     # Метод предка вызывает переопределённый метод
     _case(
         "base_calls_override-java",

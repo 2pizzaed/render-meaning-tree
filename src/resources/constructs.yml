@@ -989,6 +989,7 @@ noop_structure:
   ast_node: [
     'comment',
     'class_definition',
+    'interface_definition',
     'import_module',
     'import_members_from_module',
     # TODO: add more no-op ast node types here

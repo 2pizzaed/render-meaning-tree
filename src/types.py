@@ -58,6 +58,7 @@ class Node(TypedDict, extra_items=JsonValue):
     labels: NotRequired[list[Label]]
     jump_label: NotRequired["Node"]
     resolved_declaration_id: NotRequired[AstId]
+    resolution_issue: NotRequired[Literal["AMBIGUOUS", "RECEIVER_DEPENDENT"]]
 
 
 type JSON = JsonObject | Node

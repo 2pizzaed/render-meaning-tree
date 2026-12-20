@@ -4,9 +4,27 @@ from typing import cast
 
 import pytest
 
-from src.ast_managers import ASTNodeManager, CodeManager, NodePathElement, prepare_code
+from src.ast_managers import (
+    ASTNodeManager,
+    CodeManager,
+    NodePathElement,
+    ast_parent_types,
+    prepare_code,
+)
 from src.coderenderer.entities import Token
 from src.types import Node, SourceMap, SupportedProgrammingLanguage
+
+
+def test_ast_parent_types_accepts_both_json_formats() -> None:
+    first: Node = {"type": "class_type", "id": 1, "name": "A"}
+    second: Node = {"type": "class_type", "id": 2, "name": "B"}
+    declaration: Node = {"type": "class_declaration", "id": 3, "parents": [first, second]}
+    assert ast_parent_types(declaration) == [first, second]
+    declaration["parents"] = [
+        {"type": "inheritance_specifier", "id": 4, "parent_type": first, "is_virtual": True},
+        {"type": "inheritance_specifier", "id": 5, "parent_type": second},
+    ]
+    assert ast_parent_types(declaration) == [first, second]
 
 
 def _path(

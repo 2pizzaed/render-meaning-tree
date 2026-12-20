@@ -13,6 +13,7 @@ from src.generator.registry import SituationRegistry
 from src.generator.skills import call_bindings
 from src.generator.value_plan import exact_loop_iterations, is_loop
 from src.model.situation import CallSignature, MethodDispatchKind, Type
+from src.types import CALL_NODE_TYPES
 
 # Точки решения для цикломатической сложности, кроме циклов (их ищет иерархия типов).
 _DECISION_TYPES = frozenset({"condition_branch", "ternary_operator"})
@@ -24,6 +25,19 @@ def fragment_rejections(
     """Причины, по которым фрагмент не годится для генерации задач."""
     code = registry.code
     reasons: list[str] = []
+    for node in code.nodes_cache.values():
+        if node["type"] not in CALL_NODE_TYPES:
+            continue
+        issue = node.get("resolution_issue")
+        if issue == "AMBIGUOUS":
+            reasons.append(f"{_at(code, node['id'])}неоднозначный вызов по данным Meaning Tree")
+        elif issue == "RECEIVER_DEPENDENT":
+            reasons.append(f"{_at(code, node['id'])}выбор метода зависит от класса объекта")
+        elif node.get("qualifier") and node.get("resolved_declaration_id") is None:
+            reasons.append(f"{_at(code, node['id'])}не удалось разрешить квалифицированный вызов")
+    for type_ in registry.types.values():
+        if len(type_.parents) > 1:
+            reasons.append(f"у типа {type_.name} несколько прямых предков, текущая модель допускает одного")
     for loop in code.ast.find_paths_by_type("loop", include_subtypes=True):
         node = code.ast.get(loop.id) or {}
         estimate = node.get("iteration_estimate")
@@ -62,7 +76,8 @@ def fragment_rejections(
         callee, receiver = node.get("function"), node.get("receiver")
         # A::f(), super.f(), super().f() выполняют определение предка без диспетчеризации.
         if (
-            isinstance(callee, dict) and callee.get("type") == "qualified_identifier"
+            node.get("qualifier")
+            or isinstance(callee, dict) and callee.get("type") == "qualified_identifier"
             or isinstance(receiver, dict) and receiver.get("type") == "super_class_reference"
         ):
             continue
@@ -80,13 +95,22 @@ def definition_choice_rejections(registry: SituationRegistry) -> list[str]:
 
     MT разрешает вызов в объявление по объявленному типу получателя, а тренажёр входит в
     тело после диспетчеризации. Выбор совпадает, если тело - это объявление или его
-    переопределение. Расхождение - неверный вердикт графа (например, сокрытие имён C++).
+    переопределение. Для квалифицированного вызова требуется выбранное тело.
     """
     code = registry.code
     reasons: list[str] = []
     for _, actual, formal in call_bindings(code.ast, registry.trace_acts):
-        resolved = (code.get_node_by_id(actual.ast_id) or {}).get("resolved_declaration_id")
-        if not isinstance(resolved, int) or resolved in _overridden_declarations(code, formal):
+        node = code.get_node_by_id(actual.ast_id) or {}
+        resolved = node.get("resolved_declaration_id")
+        if not isinstance(resolved, int):
+            continue
+        if node.get("qualifier"):
+            definition = code.program_procedure_definition(actual.ast_id)
+            if definition is not None and formal.procedure_body is not None and (
+                definition["id"] == formal.procedure_body.ast_id
+            ):
+                continue
+        elif resolved in _overridden_declarations(code, formal):
             continue
         expected = registry.call_signatures.get(resolved)
         reasons.append(

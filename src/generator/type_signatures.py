@@ -5,7 +5,7 @@ from __future__ import annotations
 from itertools import pairwise
 from typing import cast
 
-from src.ast_managers import ast_type_name
+from src.ast_managers import ast_parent_types, ast_type_name
 from src.generator.exceptions import BoxingNotSupportedError
 from src.generator.registry import SituationRegistry
 from src.generator.type_conversions import STANDARD_TYPES, TypeConversionRegistry
@@ -263,13 +263,11 @@ class _TypeSignatureBuilder:
             if type_ is None:
                 continue
             self.type_declarations[type_] = declaration
-            parents = declaration.get("parents", [])
-            if isinstance(parents, list):
-                type_.parents = [
-                    parent_type
-                    for parent in parents
-                    if (parent_type := self._type(_node(parent))) is not None
-                ]
+            type_.parents = [
+                parent_type
+                for parent in ast_parent_types(declaration)
+                if (parent_type := self._type(parent)) is not None
+            ]
         for declaration in self.declarations.values():
             type_ = self._type(_node(declaration.get("type_node")))
             if type_ is None:
@@ -321,7 +319,9 @@ class _TypeSignatureBuilder:
                 arguments=arguments,
                 owner=owner,
                 call=construct,
-                object_class=self._object_class(_node(node.get("receiver"))),
+                object_class=(
+                    None if node.get("qualifier") else self._object_class(_node(node.get("receiver")))
+                ),
             )
         for type_ in self.registry.types.values():
             if type_.name.startswith("const "):

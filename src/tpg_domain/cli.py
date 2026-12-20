@@ -23,16 +23,13 @@ from .models import (
     parse_reasoning_jsonl,
 )
 
-VERSION: dict[TpgProject, str] = {
-    "its_DomainModel": "3.0.1",
-    "its_Reasoner": "3.0.1",
-}
+VERSION = "4.0.0"
 
 logger = logging.getLogger(__name__)
 
 
 def make_path(project: TpgProject) -> list[str | Path]:
-    version = VERSION[project]
+    version = VERSION
     m2_repo = (
         Path.home()
         / ".m2"
@@ -40,8 +37,9 @@ def make_path(project: TpgProject) -> list[str | Path]:
         / "com"
         / "github"
         / "CompPrehension"
+        / "tpg"
         / project
-        / VERSION[project]
+        / version
     )
     JAR_PATH = m2_repo / f"{project}-{version}-all.jar"
     JAVA_EXECUTABLE = "java"
@@ -63,7 +61,7 @@ def validate_domain_solving_model(
     *,
     debug_enabled: bool = False,
 ) -> bool:
-    """Validate a DomainSolvingModel directory through its_DomainModel CLI."""
+    """Validate a DomainSolvingModel directory through tpg.model CLI."""
     return _run_domain_cli_bool(
         "validate-dsm",
         str(model_dir),
@@ -97,7 +95,7 @@ def tree_loqi_to_xml(
     tag: str | None = None,
     cdata_expressions: bool = True,
 ) -> str | bool | None:
-    """Convert a LOQI thought process tree to XML through its_DomainModel CLI.
+    """Convert a LOQI thought process tree to XML through tpg.model CLI.
 
     If ``output`` is provided, returns True/False by the CLI exit status.
     Otherwise returns XML text from stdout, or None on failure.
@@ -122,7 +120,7 @@ def discover_tree(
     debug_enabled: bool = False,
     children: bool = False,
 ) -> DiscoverTreeResult | None:
-    """Search decision tree nodes by metadata through its_DomainModel CLI.
+    """Search decision tree nodes by metadata through tpg.model CLI.
 
     ``tree_file`` is LOQI/TPG or XML, auto-detected by extension. ``meta`` is a
     sequence of (name, value) criteria; combined with AND unless ``union`` is set.
@@ -231,7 +229,7 @@ def solve_reasoning(
     reasoner_output_stream: TextIO | None = None,
     time_limit_seconds: int | None = None
 ) -> ReasoningResult:
-    """Run its_Reasoner reasoning for a specific domain LOQI.
+    """Run tpg.reasoner reasoning for a specific domain LOQI.
 
     The reasoner is always called with ``--format jsonl`` and returns a parsed
     :class:`ReasoningResult`. Trace is text by default; pass ``json_trace=True``
@@ -261,7 +259,7 @@ def solve_reasoning(
     raw_result = _run_reasoner_cli(*args)
     if raw_result is None:
         raise ReasoningCallError(
-            f"its_Reasoner CLI reason failed for {domain_loqi}; "
+            f"tpg.reasoner CLI reason failed for {domain_loqi}; "
             "see the log for the reasoner error output"
         )
 
@@ -311,7 +309,7 @@ def query_expression(
     time_measure: bool = False,
     reasoner_output_stream: TextIO | None = None,
 ) -> ExpressionQueryResult | None:
-    """Run its_Reasoner expression-query against a specific LOQI domain.
+    """Run tpg.reasoner expression-query against a specific LOQI domain.
 
     If ``loqi`` is set, each found object is additionally serialized into LOQI
     text (via DomainModel's LOQI writer) and reported in the result's
@@ -357,11 +355,11 @@ def _run_domain_cli_text_or_bool(
 
 
 def _run_domain_cli(*args: str) -> str | None:
-    return _run_tpg_cli("its_DomainModel", *args)
+    return _run_tpg_cli("model", *args)
 
 
 def _run_reasoner_cli(*args: str) -> str | None:
-    return _run_tpg_cli("its_Reasoner", *args)
+    return _run_tpg_cli("reasoner", *args)
 
 
 def _run_tpg_cli(project: TpgProject, *args: str) -> str | None:
@@ -380,10 +378,10 @@ def _run_tpg_cli(project: TpgProject, *args: str) -> str | None:
         if debug:
             _print_cli_streams(result.stdout, result.stderr)
         elif result.stderr:
-            logger.warning("%s CLI error output: %s", project, result.stderr)
+            logger.warning("tpg.%s CLI error output: %s", project, result.stderr)
         return result.stdout
     except subprocess.CalledProcessError as e:
-        logger.error("Error calling %s CLI", project)
+        logger.error("Error calling tpg.%s CLI", project)
         _log_cli_json_event_value(
             e.stdout,
             e.stderr,
@@ -408,7 +406,7 @@ def _run_tpg_cli(project: TpgProject, *args: str) -> str | None:
 
         return None
     except OSError as e:
-        logger.error("Could not start %s CLI: %s", project, e)
+        logger.error("Could not start tpg.%s CLI: %s", project, e)
         return None
 
 
@@ -436,7 +434,7 @@ def _log_cli_json_errors(
         exception_name = event.get("exceptionName")
         message = event.get("message")
         stack_trace = event.get("stackTrace")
-        header = f"{project} CLI error"
+        header = f"tpg.{project} CLI error"
         if exception_name:
             header += f" {exception_name}"
         if message:

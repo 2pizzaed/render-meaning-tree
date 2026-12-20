@@ -75,7 +75,7 @@
           "items": { "$ref": "#/$defs/statementFact" }
         },
         "statementFactsTTL": {
-          "description": "Facts of the question statement as an RDF Turtle document. Mutually exclusive with statementFacts. Local names live in the http://www.vstu.ru/poas/code# namespace (its_DomainModel default).",
+          "description": "Facts of the question statement as an RDF Turtle document. Mutually exclusive with statementFacts. Local names live in the http://www.vstu.ru/poas/code# namespace (tpg.model default).",
           "type": "string",
           "minLength": 1,
           "contentMediaType": "text/turtle"

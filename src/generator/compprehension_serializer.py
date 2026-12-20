@@ -2,7 +2,7 @@
 
 Формат описан в ``src/resources/serializable_question_template.schema.json``. Факты
 условия передаются RDF Turtle (``statementFactsTTL``): ситуацию условия выгружает
-its_DomainModel (``domain-to-rdf``) вместе с базовым доменом модели. Определений
+tpg.model (``domain-to-rdf``) вместе с базовым доменом модели. Определений
 свойств, отношений и enum'ов writer не пишет, но иерархия классов, их метаданные и
 объекты базового домена в TTL попадают.
 """
@@ -262,7 +262,7 @@ def _answer_objects(
 def _trace_config_loqi(skip_steps_after: int) -> str:
     """Значение TraceConfig.skip_steps_after условия.
 
-    В базовом домене у свойства нет значения: its_DomainModel не даёт LOQI ситуации
+    В базовом домене у свойства нет значения: tpg.model не даёт LOQI ситуации
     заменить значение, уже заданное базовым доменом, а дополнить объект даёт.
     """
     return f"\nobj TraceConfig : TraceConfigSpec {{\n\tskip_steps_after = {skip_steps_after} ;\n}}\n"
@@ -285,7 +285,7 @@ def _statement_ttl(statement: SituationRegistry, loqi: str) -> str:
             tag=statement.code.language.replace("c++", "cpp"),
         )
     if not isinstance(ttl, str) or not ttl.strip():
-        raise QuestionTemplateError("its_DomainModel не выгрузил ситуацию в RDF (domain-to-rdf)")
+        raise QuestionTemplateError("tpg.model не выгрузил ситуацию в RDF (domain-to-rdf)")
     return ttl
 
 

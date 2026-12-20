@@ -21,12 +21,12 @@ def main() -> int:
         "--build-method",
         choices=["LOQI", "DICT_RDF"],
         default="LOQI",
-        help="Domain build method passed to its_DomainModel.",
+        help="Domain build method passed to tpg.model.",
     )
     parser.add_argument(
         "--debug",
         action="store_true",
-        help="Enable its_DomainModel debug mode.",
+        help="Enable tpg.model debug mode.",
     )
     args = parser.parse_args()
 

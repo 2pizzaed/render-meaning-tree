@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, TextIO
 
-type TpgProject = Literal["its_DomainModel", "its_Reasoner"]
+type TpgProject = Literal["model", "reasoner"]
 type DomainBuildMethod = Literal["LOQI", "RDF"]
 
 logger = logging.getLogger(__name__)
@@ -61,7 +61,7 @@ class TreeNodeChildren:
 @dataclass(frozen=True)
 class TreeNode:
     """A decision tree node's concrete type plus all its metadata (including
-    localized entries and ``line``, when present). Mirrors its_DomainModel's
+    localized entries and ``line``, when present). Mirrors tpg.model's
     ``DecisionTreeNodeView``, used both by ``discover-tree`` results and as the
     ``reason`` command's final node. ``children`` is only populated by
     ``discover-tree`` when requested."""
@@ -167,7 +167,7 @@ def parse_reasoning_jsonl(
     *,
     reasoner_output_stream: TextIO | None = None,
 ) -> ReasoningResult:
-    """Parse its_Reasoner JSONL events into a structured result."""
+    """Parse tpg.reasoner JSONL events into a structured result."""
     result: bool | None = None
     final_node: TreeNode | None = None
     trace: ReasoningTrace | None = None
@@ -186,11 +186,11 @@ def parse_reasoning_jsonl(
             event = json.loads(line)
         except json.JSONDecodeError as e:
             raise ValueError(
-                f"Invalid JSONL from its_Reasoner at line {line_number}: {line}"
+                f"Invalid JSONL from tpg.reasoner at line {line_number}: {line}"
             ) from e
         if not isinstance(event, dict):
             raise ValueError(
-                f"Invalid JSONL event from its_Reasoner at line {line_number}: {event!r}"
+                f"Invalid JSONL event from tpg.reasoner at line {line_number}: {event!r}"
             )
 
         event_type = event.get("type")
@@ -258,7 +258,7 @@ def parse_expression_query_jsonl(
     *,
     reasoner_output_stream: TextIO | None = None,
 ) -> ExpressionQueryResult:
-    """Parse its_Reasoner expression-query JSONL events into a structured result."""
+    """Parse tpg.reasoner expression-query JSONL events into a structured result."""
     objects: list[str] = []
     objects_loqi: dict[str, str] = {}
     trace: ReasoningTrace | None = None
@@ -272,11 +272,11 @@ def parse_expression_query_jsonl(
             event = json.loads(line)
         except json.JSONDecodeError as e:
             raise ValueError(
-                f"Invalid JSONL from its_Reasoner at line {line_number}: {line}"
+                f"Invalid JSONL from tpg.reasoner at line {line_number}: {line}"
             ) from e
         if not isinstance(event, dict):
             raise ValueError(
-                f"Invalid JSONL event from its_Reasoner at line {line_number}: {event!r}"
+                f"Invalid JSONL event from tpg.reasoner at line {line_number}: {event!r}"
             )
 
         event_type = event.get("type")
@@ -372,17 +372,17 @@ def _parse_reasoning_result_value(value: Any) -> bool | None:
         return False
     if normalized in {"null", "none"}:
         return None
-    logger.warning("Unknown its_Reasoner result value: %r", value)
+    logger.warning("Unknown tpg.reasoner result value: %r", value)
     return None
 
 
 def parse_discover_tree_jsonl(raw_jsonl: str) -> DiscoverTreeResult:
-    """Parse its_DomainModel discover-tree JSONL events into a structured result."""
+    """Parse tpg.model discover-tree JSONL events into a structured result."""
     found = 0
     shown = 0
     nodes: list[TreeNode] = []
 
-    for event in _iter_jsonl_events(raw_jsonl, "its_DomainModel"):
+    for event in _iter_jsonl_events(raw_jsonl, "tpg.model"):
         event_type = event.get("type")
         if event_type == "summary":
             found = int(event.get("found") or 0)

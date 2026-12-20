@@ -30,7 +30,7 @@ from .models import (
 
 _backend = select_backend(
     TPG_BACKEND_ENV_VAR,
-    required_rpc_tools=("its_DomainModel", "its_Reasoner"),
+    required_rpc_tools=("tpg.model", "tpg.reasoner"),
 )
 if _backend == "rpc":
     from . import rpc as _impl

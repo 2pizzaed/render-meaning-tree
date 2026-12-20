@@ -39,7 +39,7 @@ uv run generate-problems snippets/ --language java --output out/  # только
 
 ## Установка
 
-Нужны: [uv](https://docs.astral.sh/uv/), JDK и Maven, Git. На Windows скрипты запускаются в Git Bash. Для SVG-схем трассы в playground нужен [Graphviz](https://graphviz.org/) (`dot` в `PATH`).
+Нужны: [uv](https://docs.astral.sh/uv/), JDK 25 и Maven, Git. На Windows скрипты запускаются в Git Bash. Для SVG-схем трассы в playground нужен [Graphviz](https://graphviz.org/) (`dot` в `PATH`).
 
 ```bash
 git clone --recurse-submodules <адрес этого репозитория> && cd render-meaning-tree
@@ -47,15 +47,15 @@ uv sync
 cp .env.example .env    # затем прописать пути, см. ниже
 ```
 
-Подмодуль `meaning_tree/` — это Meaning Tree, транслятор кода в универсальное AST. Рассуждатель и модель домена — отдельные проекты `its_DomainModel` и `its_Reasoner`, их нужно склонировать рядом.
+Подмодуль `meaning_tree/` — это Meaning Tree, транслятор кода в универсальное AST. Модель домена и рассуждатель входят в репозиторий [TPG](https://github.com/CompPrehension/tpg), который нужно склонировать рядом (версия 4.0.0).
 
 ### Сборка Java-библиотек: `build_libs.sh`
 
 Собирает библиотеки через `mvn clean install` в локальный репозиторий Maven (`~/.m2`), а затем пересобирает RPC-сервер (`rpc_server.sh build`).
 
 ```bash
-./build_libs.sh          # всё: its_DomainModel, its_Reasoner, meaning_tree
-./build_libs.sh tpg      # только its_DomainModel и its_Reasoner
+./build_libs.sh          # всё: tpg, meaning_tree
+./build_libs.sh tpg      # только tpg
 ./build_libs.sh mt       # только meaning_tree
 ```
 
@@ -63,13 +63,12 @@ cp .env.example .env    # затем прописать пути, см. ниже
 
 | Переменная | Значение |
 | --- | --- |
-| `ITS_DOMAINMODEL_PATH` | каталог `its_DomainModel` |
-| `ITS_REASONER_PATH` | каталог `its_Reasoner` |
+| `TPG_PATH` | каталог `tpg` |
 | `MEANING_TREE_PATH` | каталог Meaning Tree, по умолчанию `./meaning_tree` |
 
 ### RPC-сервер: `rpc_server.sh`
 
-Python-часть вызывает Java-инструменты (Meaning Tree, its_DomainModel, its_Reasoner) одним из двух способов:
+Python-часть вызывает Java-инструменты (Meaning Tree, tpg.model, tpg.reasoner) одним из двух способов:
 
 - `cli` — запуск JAR из `~/.m2` отдельным процессом на каждый вызов. Работает без сервера, но каждый вызов заново поднимает JVM, а генерация одного фрагмента вызывает рассуждатель десятки и сотни раз;
 - `rpc` — вызовы по JSON-RPC к постоянно запущенному `compph-toolchain-server`. Это намного быстрее, поэтому рекомендуется. Тот же сервер отдаёт MCP-инструменты для агентов (`/mcp`, см. `.mcp.json`).

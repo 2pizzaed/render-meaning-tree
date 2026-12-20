@@ -18,7 +18,7 @@ def toolchains_without_rpc() -> list[str]:
     from src import meaning_tree, tpg_domain
 
     backends = {
-        "tpg_domain (its_DomainModel, its_Reasoner)": tpg_domain.ACTIVE_BACKEND,
+        "tpg_domain (tpg.model, tpg.reasoner)": tpg_domain.ACTIVE_BACKEND,
         "meaning_tree": meaning_tree.ACTIVE_BACKEND,
     }
     return [name for name, backend in backends.items() if backend != "rpc"]

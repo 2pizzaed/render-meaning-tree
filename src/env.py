@@ -29,8 +29,8 @@ DEFAULT_TOOLCHAIN_SERVER_URL = "http://localhost:8080"
 AUTO_BACKEND_HEALTH_TIMEOUT_SECONDS = 1.0
 _EXPECTED_SERVER_NAME = "compph-toolchain-server"
 _EXPECTED_TOOL_ROUTES = {
-    "its_DomainModel": "/rpc/domain",
-    "its_Reasoner": "/rpc/reasoner",
+    "tpg.model": "/rpc/domain",
+    "tpg.reasoner": "/rpc/reasoner",
     "meaning_tree": "/rpc/meaning-tree",
 }
 

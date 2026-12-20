@@ -2,7 +2,7 @@
 
 
 class ReasoningCallError(RuntimeError):
-    """its_Reasoner failed with an exception instead of producing a result.
+    """tpg.reasoner failed with an exception instead of producing a result.
 
     Carries the diagnostics reported by the backend (root cause, graph variables
     and the statement being evaluated), so callers can show more than a bare

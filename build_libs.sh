@@ -7,19 +7,18 @@ ENV_FILE="${SCRIPT_DIR}/.env"
 usage() {
   cat <<'EOF'
 Usage:
-  ./rebuild_projects.sh [tpg|meaning_tree|mt]
+  ./build_libs.sh [tpg|meaning_tree|mt]
 
 Targets:
-  tpg           Rebuild its_DomainModel, then its_Reasoner
+  tpg           Rebuild TPG
   meaning_tree  Rebuild Meaning Tree
   mt            Alias for meaning_tree
-  <empty>       Rebuild all projects: its_DomainModel, its_Reasoner, meaning_tree
+  <empty>       Rebuild all projects: tpg, meaning_tree
 
 After the libraries, the toolchain server is rebuilt via `./rpc_server.sh build`.
 
 .env variables:
-  ITS_DOMAINMODEL_PATH  Path to its_DomainModel
-  ITS_REASONER_PATH     Path to its_Reasoner
+  TPG_PATH              Path to tpg
   MEANING_TREE_PATH     Path to meaning_tree; defaults to ./meaning_tree
 EOF
 }
@@ -103,19 +102,15 @@ case "${target}" in
     ;;
 esac
 
-domain_model_path="$(first_non_empty "${ITS_DOMAINMODEL_PATH:-}" "${ITS_DOMAIN_MODEL_PATH:-}" "${DOMAINMODEL_PATH:-}" "${DOMAIN_MODEL_PATH:-}" || true)"
-reasoner_path="$(first_non_empty "${ITS_REASONER_PATH:-}" "${REASONER_PATH:-}" || true)"
+tpg_path="${TPG_PATH:-}"
 meaning_tree_path="$(first_non_empty "${MEANING_TREE_PATH:-}" "${MEANINGTREE_PATH:-}" || true)"
 if [[ -z "${meaning_tree_path}" ]]; then
   meaning_tree_path="${SCRIPT_DIR}/meaning_tree"
 fi
 
 if [[ "${target}" == "all" || "${target}" == "tpg" ]]; then
-  domain_model_path="$(require_project_dir "its_DomainModel" "${domain_model_path}")"
-  reasoner_path="$(require_project_dir "its_Reasoner" "${reasoner_path}")"
-
-  rebuild_project "its_DomainModel" "${domain_model_path}"
-  rebuild_project "its_Reasoner" "${reasoner_path}"
+  tpg_path="$(require_project_dir "tpg" "${tpg_path}")"
+  rebuild_project "tpg" "${tpg_path}"
 fi
 
 if [[ "${target}" == "all" || "${target}" == "meaning_tree" || "${target}" == "mt" ]]; then

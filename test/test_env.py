@@ -5,8 +5,8 @@ import httpx
 from src import env
 
 _TOOL_ROUTES = {
-    "its_DomainModel": "/rpc/domain",
-    "its_Reasoner": "/rpc/reasoner",
+    "tpg.model": "/rpc/domain",
+    "tpg.reasoner": "/rpc/reasoner",
     "meaning_tree": "/rpc/meaning-tree",
 }
 
@@ -41,8 +41,8 @@ def test_auto_backend_uses_one_health_probe_for_all_tool_selections(monkeypatch)
         return _Response(
             _health_payload(
                 "meaning_tree",
-                "its_DomainModel",
-                "its_Reasoner",
+                "tpg.model",
+                "tpg.reasoner",
                 version=None,
             )
         )
@@ -53,7 +53,7 @@ def test_auto_backend_uses_one_health_probe_for_all_tool_selections(monkeypatch)
     monkeypatch.setattr(env.httpx, "get", fake_get)
 
     assert env.select_backend(required_rpc_tools=("meaning_tree",)) == "rpc"
-    assert env.select_backend(required_rpc_tools=("its_DomainModel", "its_Reasoner")) == "rpc"
+    assert env.select_backend(required_rpc_tools=("tpg.model", "tpg.reasoner")) == "rpc"
     assert calls == [("http://localhost:9015/health", env.AUTO_BACKEND_HEALTH_TIMEOUT_SECONDS)]
 
 
@@ -74,14 +74,14 @@ def test_auto_backend_requires_the_requested_tool_in_the_health_registry(monkeyp
     def fake_get(*_args: object, **_kwargs: object) -> _Response:
         nonlocal calls
         calls += 1
-        return _Response(_health_payload("its_DomainModel", "its_Reasoner"))
+        return _Response(_health_payload("tpg.model", "tpg.reasoner"))
 
     monkeypatch.setenv("TOOLCHAIN_BACKEND", "auto")
     monkeypatch.setattr(env, "_auto_rpc_tools", None)
     monkeypatch.setattr(env.httpx, "get", fake_get)
 
     assert env.select_backend(required_rpc_tools=("meaning_tree",)) == "cli"
-    assert env.select_backend(required_rpc_tools=("its_DomainModel", "its_Reasoner")) == "rpc"
+    assert env.select_backend(required_rpc_tools=("tpg.model", "tpg.reasoner")) == "rpc"
     assert calls == 1
 
 

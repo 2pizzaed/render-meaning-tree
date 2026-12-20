@@ -3,7 +3,7 @@
 Port of the aggregation logic in CompPrehension's ``DecisionTreeReasonerBackend``
 (``collectExplanationsFromTrace`` / ``collectExplanations`` /
 ``reduceSimilarExplanations`` / ``extractExplanation``). It consumes the JSON trace
-emitted by its_Reasoner (``traceEvent`` -> ``DecisionTreeTrace.toJsonValue``) as
+emitted by tpg.reasoner (``traceEvent`` -> ``DecisionTreeTrace.toJsonValue``) as
 reproduced by :mod:`src.tpg_domain` (``ReasoningResult.trace`` when ``json_trace=True``).
 
 Unlike the Java original, this port carries **no rendered explanation text and no
@@ -381,7 +381,7 @@ def _leaf_variables(
 
     A variable becomes its ``localizedName`` for the localization — falling back
     to ``object_name`` then ``repr_name`` — via
-    :func:`~src.tpg_domain.variable_localized_name`, matching how its_QuestionGen
+    :func:`~src.tpg_domain.variable_localized_name`, matching how tpg.questions
     renders ``Obj`` variables in templates. A path reference (``name.prop``,
     ``name->rel.prop``) is resolved by ``ctx.properties`` for the object bound to
     ``name``.

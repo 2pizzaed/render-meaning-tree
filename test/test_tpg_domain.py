@@ -14,6 +14,7 @@ from src.tpg_domain import (
     ReasoningCallError,
     ReasoningException,
     ReasoningResult,
+    TpgProject,
     TreeNode,
     TreeNodeChildren,
     TreeNodeDescriptor,
@@ -25,12 +26,24 @@ from src.tpg_domain import (
 from src.tpg_domain.cli import (
     _run_reasoner_cli,
     discover_tree,
+    make_path,
     query_expression,
     solve_reasoning,
 )
 from src.tpg_domain.rpc import discover_tree as discover_tree_rpc
 from src.tpg_domain.rpc import query_expression as query_expression_rpc
 from src.tpg_domain.rpc import solve_reasoning as solve_reasoning_rpc
+
+
+@pytest.mark.parametrize("module", ["model", "reasoner"])
+def test_tpg_cli_uses_module_jar(module: TpgProject) -> None:
+    assert make_path(module)[-1] == (
+        Path.home()
+        / ".m2/repository/com/github/CompPrehension/tpg"
+        / module
+        / "4.0.0"
+        / f"{module}-4.0.0-all.jar"
+    )
 
 
 def test_parse_reasoning_jsonl_builds_structured_result() -> None:
@@ -253,7 +266,7 @@ def test_run_reasoner_cli_logs_jsonl_errors_as_readable_exception(
 
     assert result is None
     assert (
-        "its_Reasoner CLI error java.lang.IllegalArgumentException: Failed requirement."
+        "tpg.reasoner CLI error java.lang.IllegalArgumentException: Failed requirement."
         in caplog.text
     )
     assert (
@@ -330,7 +343,7 @@ def test_solve_reasoning_rpc_raises_with_server_diagnostics(monkeypatch) -> None
             "reason failed: Cannot invoke getObjectName()",
             code=-32000,
             data={
-                "exceptionName": "its.reasoner.ReasoningException",
+                "exceptionName": "tpg.reasoner.ReasoningException",
                 "rootCause": "java.lang.NullPointerException",
                 "rootCauseMessage": "Cannot invoke getObjectName()",
                 "variables": {
@@ -371,7 +384,7 @@ def test_solve_reasoning_rpc_raises_with_server_diagnostics(monkeypatch) -> None
 def test_solve_reasoning_cli_raises_when_reasoner_fails(monkeypatch) -> None:
     monkeypatch.setattr("src.tpg_domain.cli._run_reasoner_cli", lambda *_: None)
 
-    with pytest.raises(ReasoningCallError, match="its_Reasoner CLI reason failed"):
+    with pytest.raises(ReasoningCallError, match=r"tpg\.reasoner CLI reason failed"):
         solve_reasoning("domain", "generated.loqi")
 
 

@@ -22,7 +22,7 @@ from src.exceptions import RpcError
 
 logger = logging.getLogger(__name__)
 
-# File types the its_DomainModel / its_Reasoner directory inputs actually read. Packing only these
+# File types the TPG directory inputs actually read. Packing only these
 # keeps DirSource payloads small (see the server README).
 MODEL_DIR_EXTENSIONS = frozenset({".loqi", ".xml", ".tpg", ".csv", ".ttl"})
 

@@ -337,6 +337,7 @@ class Type : ASTEntity {
 	rel hasParentType(Type) : partial ;
 	rel inheritedFrom(Type): transitive to hasParentType ;
 	rel hasDescendants(Type) : opposite to inheritedFrom ;
+	rel pointsTo(Type) : {* -> 1} ;
 
 	rel implicitlyCastsTo(Type) ;
 } [

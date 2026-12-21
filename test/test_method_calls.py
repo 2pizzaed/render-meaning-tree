@@ -7,6 +7,7 @@ from src.ast_managers import prepare_code
 from src.coderenderer.html import extract_buttons_from_context, prepare_html_context
 from src.generator.registry import SituationRegistry
 from src.generator.serialization import registry_to_loqi
+from src.generator.skills import has_overload_exact_match_preferred
 from src.generator.utilities import code_manager_to_registry, code_snippet_to_registry
 from src.helpers.tpg import TraceStep
 from src.helpers.tpg.explanations import (
@@ -486,11 +487,7 @@ def test_find_correct_enters_module_function_from_python_method(tmp_path: Path) 
 @pytest.mark.parametrize(
     ("overloads", "argument"),
     [
-        # Наиболее специфичное расширение.
-        ("static int f(long x) {return 0;} static int f(double x) {return 0;}", "1"),
         ("static int f(A x) {return 0;} static int f(Object x) {return 0;}", "new B()"),
-        # Расширение примитива уже приведения к Object.
-        ("static int f(long x) {return 0;} static int f(Object x) {return 0;}", "1"),
         ("static int f(Object x) {return 0;}", "1"),
         # Точное соответствие уже расширения.
         ("static int f(long x) {return 0;} static int f(int x) {return 0;}", "1"),
@@ -537,9 +534,17 @@ def test_find_correct_chooses_overload_like_meaning_tree(
     ("language", "parameters", "statement", "expected"),
     [
         ("java", ("int", "long", "double"), "f(1);", "int"),
-        ("java", ("long", "double"), "f(1);", "long"),
+        ("java", ("long", "double"), "f(1);", None),
+        ("java", ("long", "Object"), "f(1);", None),
         ("java", ("long", "boolean"), "f(1);", "long"),
         ("java", ("A", "B"), "f(new C());", "B"),
+        ("java", ("A, A", "A, B"), "f(new C(), new C());", "A, B"),
+        ("java", ("A, B", "B, A"), "f(new C(), new C());", None),
+        ("java", ("int", "Integer"), "f(1);", "int"),
+        ("java", ("int", "Integer"), "Integer v = 1; f(v);", "Integer"),
+        ("java", ("long", "Integer"), "f(1);", None),
+        ("java", ("Object", "int"), "Integer v = 1; f(v);", None),
+        ("java", ("long", "boolean"), "Integer v = 1; f(v);", "long"),
         ("c++", ("int", "long"), "f(1);", "int"),
         ("c++", ("int", "A*"), "f(1.5);", "int"),
         ("c++", ("int&", "double"), "int x = 1; f(x);", "int"),
@@ -550,26 +555,32 @@ def test_find_correct_chooses_overload_like_meaning_tree(
         ("c++", ("A", "B"), "C c; f(c);", "B"),
         ("c++", ("A&", "B&"), "C c; f(c);", "B"),
         ("c++", ("A*", "B*"), "C* c = new C(); f(c);", "B*"),
+        ("c++", ("const A*", "const B*"), "C* c = new C(); f(c);", "const B*"),
     ],
     ids=[
-        "exact-java", "widening-java", "only-conversion-java", "ancestor-java",
+        "exact-java", "widening-java", "primitive-or-object-java", "only-conversion-java", "ancestor-java",
+        "second-argument-java", "incomparable-java",
+        "exact-primitive-java", "exact-wrapper-java", "boxing-priority-java",
+        "unboxing-priority-java", "unboxing-widening-java",
         "exact-cpp", "only-conversion-cpp", "reference-cpp", "const-variable-cpp",
         "temporary-cpp", "reference-conversion-cpp", "const-reference-cpp",
-        "ancestor-value-cpp", "ancestor-reference-cpp", "ancestor-pointer-cpp",
+        "ancestor-value-cpp", "ancestor-reference-cpp", "ancestor-pointer-cpp", "ancestor-const-pointer-cpp",
     ],
 )
-def test_hint_and_check_agree_on_only_one_overload(
+def test_hint_and_check_agree_on_overload(
     tmp_path: Path,
     language: SupportedProgrammingLanguage,
     parameters: tuple[str, ...],
     statement: str,
-    expected: str,
+    expected: str | None,
     reverse: bool,
 ) -> None:
     modifier = "static " if language == "java" else ""
-    definitions = " ".join(
-        f"{modifier}int f({t} x) {{return 1;}}" for t in (parameters[::-1] if reverse else parameters)
-    )
+    declarations = []
+    for types in parameters:
+        args = ", ".join(f"{t} x{i}" for i, t in enumerate(types.split(", ")))
+        declarations.append(f"{modifier}int f({args}) {{return 1;}}")
+    definitions = " ".join(declarations[::-1] if reverse else declarations)
     if language == "java":
         code = (
             "class A {} class B extends A {} class C extends B {} "
@@ -585,13 +596,12 @@ def test_hint_and_check_agree_on_only_one_overload(
     registry.variables["P"] = registry.trace_acts[-1]
     bodies: dict[int, str] = {}
     accepted: list[int] = []
+    priority_used = False
     for signature in registry.call_signatures.values():
         body = signature.procedure_body
         if signature.name != "f" or body is None:
             continue
-        parameter = signature.arguments[0].type
-        assert parameter is not None
-        bodies[body.ast_id] = parameter.name
+        bodies[body.ast_id] = ", ".join(arg.type.name for arg in signature.arguments if arg.type)
         [body_action] = body.action_by_role("func_body")
         block = body_action.expands_to()
         assert block is not None
@@ -600,16 +610,27 @@ def test_hint_and_check_agree_on_only_one_overload(
             tmp_path, registry, model_dir="domain", json_trace=True, restore_exported_trace=False
         ).result
         assert not result.exceptions
+        feedback = serialize_reasoning_result(result, language)
+        texts = feedback["localizedExplanations"]
+        assert isinstance(texts, dict)
+        assert "${" not in str(texts)
         if result.result is True:
             accepted.append(body.ast_id)
+            skills = feedback["skills"]
+            assert isinstance(skills, list)
+            priority_used = "overload_exact_match_preferred" in skills
         else:
             assert result.result is False
-            texts = serialize_reasoning_result(result, language)["localizedExplanations"]
-            assert isinstance(texts, dict)
+        if result.result is False or priority_used:
             assert texts["RU"]["explanations"] and texts["EN"]["explanations"]
-            assert "${" not in str(texts)
 
     assert len(bodies) == len(parameters)
+    if expected is None:
+        assert not accepted
+        registry.variables.pop("A")
+        result = solve_pipeline_reasoning(tmp_path, registry, model_dir="domain", tree="findCorrect").result
+        assert any(e.exception_name == "AmbiguousOrMissingProcedure" for e in result.exceptions)
+        return
     assert [bodies[body_id] for body_id in accepted] == [expected]
     prefix = len(registry.trace_acts)
     find_graph_next_correct_action(tmp_path, registry, model_dir="domain")
@@ -619,6 +640,7 @@ def test_hint_and_check_agree_on_only_one_overload(
         if act.action.rule.role == "BEGIN" and act.action.parent.ast_id in bodies
     ]
     assert entered == accepted
+    assert has_overload_exact_match_preferred(registry.code.ast, registry.trace_acts) == priority_used
 
 
 @pytest.mark.parametrize(
@@ -683,7 +705,7 @@ def test_main_explains_selected_overload(
 @pytest.mark.parametrize(
     ("overloads", "selected_type", "diagnostic", "explained"),
     [
-        ("long|double", "double", "call_most_specific_preferred", "имеет тип double"),
+        ("B|A", "A", "call_most_specific_preferred", "имеет тип A"),
     ],
 )
 def test_main_explains_most_specific_overload(
@@ -695,7 +717,8 @@ def test_main_explains_most_specific_overload(
 ) -> None:
     definitions = " ".join(f"static int f({t} x) {{return 0;}}" for t in overloads.split("|"))
     registry = code_snippet_to_registry(
-        f"class Main {{ {definitions} public static void main(String[] args) {{f(1);}} }}",
+        "class A {} class B extends A {} class C extends B {} "
+        f"class Main {{ {definitions} public static void main(String[] args) {{f(new C());}} }}",
         language="java",
         mode="full",
     )
@@ -1197,8 +1220,9 @@ def _advance_to_call(tmp_path: Path, registry: SituationRegistry, actual: CallSi
         ),
         (
             (
-                "class Main { static int f(long x) {return 0;} static int f(double x) {return 0;} "
-                "public static void main(String[] args) {f(1);} }"
+                "class A {} class B extends A {} class C extends B {} "
+                "class Main { static int f(B x) {return 0;} static int f(A x) {return 0;} "
+                "public static void main(String[] args) {f(new C());} }"
             ),
             True,
             {"overload_matches_arguments", "overload_exact_match_preferred"},

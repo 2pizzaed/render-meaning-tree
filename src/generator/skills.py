@@ -14,9 +14,16 @@ from src.generator.helpers.trace_features import (
     is_within,
 )
 from src.generator.registry import SituationRegistry
+from src.generator.type_conversions import TypeConversionRegistry
 from src.helpers.bitflags import bit
 from src.model.rules import EffectDeclaration, InterruptionType, StructureType
-from src.model.situation import CallSignature, SemanticValue, TraceAct
+from src.model.situation import (
+    CallArgument,
+    CallSignature,
+    SemanticValue,
+    TraceAct,
+    ValueCategory,
+)
 
 # Идентификаторы skill из domain/main.tpg в порядке первого появления.
 # Skill — умение студента: правильный исход проверки засчитывает его, ошибочный — нарушает.
@@ -422,25 +429,42 @@ def has_overload_matches_arguments(
     )
 
 
+def _argument_fits(
+    argument: CallArgument, parameter: CallArgument, conversions: TypeConversionRegistry
+) -> bool:
+    """Check a typed argument against a competing parameter, including mutable C++ references."""
+    if argument.type is None or parameter.type is None:
+        return False
+    if parameter.passed_by_explicit_reference and not parameter.is_const:
+        return (
+            argument.value_category is ValueCategory.LVALUE
+            and not argument.is_const
+            and parameter.type in argument.type.with_ancestors()
+        )
+    return conversions.can_convert_value(argument.type, parameter.type)
+
+
 def has_overload_exact_match_preferred(
     ast: ASTNodeManager, trace: Sequence[TraceAct]
 ) -> bool:
-    """A typed call is bound while another overload accepts as many arguments.
-
-    The bound overload must be preferred over the other one: an exact match or
-    narrower parameters. Conversions between built-in
-    types are declared in the language tag, so the competing overload is
-    approximated by arity; TPG confirms the skill only when that overload loses.
-    """
-    return any(
-        bool(actual.arguments)
-        and all(supplied.type is not None for supplied in actual.arguments)
-        and _owner_reachable(actual, other)
-        and not _same_parameter_types(formal, other)
-        and other.required_arg_count <= actual.total_arg_count <= other.total_arg_count
-        for registry, actual, formal in call_bindings(ast, trace)
-        for other in _other_definitions(registry, formal)
-    )
+    """A resolved call used exact matching or inheritance to beat another applicable overload."""
+    conversions = None
+    for registry, actual, formal in call_bindings(ast, trace):
+        if not actual.arguments:
+            continue
+        for other in _other_definitions(registry, formal):
+            if not _owner_reachable(actual, other) or _same_parameter_types(formal, other):
+                continue
+            if not other.required_arg_count <= actual.total_arg_count <= other.total_arg_count:
+                continue
+            if conversions is None:
+                conversions = TypeConversionRegistry(registry.code.language)
+            if all(
+                _argument_fits(arg, param, conversions)
+                for arg, param in zip(actual.arguments, other.arguments, strict=False)
+            ):
+                return True
+    return False
 
 
 def is_everything_evaluated(ast: ASTNodeManager, trace: Sequence[TraceAct]) -> bool:

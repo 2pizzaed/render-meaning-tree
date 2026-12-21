@@ -18,6 +18,7 @@ from src.model.situation import (
     TraceAct,
     TraceState,
     Type,
+    TypeKind,
 )
 from src.serialization.adapters.rules import OPTIONAL_BOOL_VALUES
 from src.serialization.loqi import (
@@ -53,18 +54,17 @@ class TypeAdapter:
         ]
         if obj.is_abstract is not None:
             properties.append(ctx.property("is_abstract", obj.is_abstract))
+        links = [ctx.relationship("hasParentType", _type_reference(parent)) for parent in obj.parents]
+        if obj.kind is TypeKind.POINTER and obj.target_type is not None:
+            target = obj.target_type.unqualified or obj.target_type
+            links.append(ctx.relationship("pointsTo", _type_reference(target)))
+        links.extend(
+            ctx.relationship("implicitlyCastsTo", _type_reference(target))
+            for target in obj.implicitly_casts_to
+        )
         return LoqiObjectSpec(
             properties=tuple(properties),
-            relationship_links=(
-                *(
-                    ctx.relationship("hasParentType", _type_reference(parent))
-                    for parent in obj.parents
-                ),
-                *(
-                    ctx.relationship("implicitlyCastsTo", _type_reference(target))
-                    for target in obj.implicitly_casts_to
-                ),
-            ),
+            relationship_links=tuple(links),
         )
 
 

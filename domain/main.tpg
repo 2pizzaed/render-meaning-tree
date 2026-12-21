@@ -1228,7 +1228,6 @@ fragment firstConversion(source: CallSignature, supplied: CallArgument, required
 }
 
 // Аргументы от supplied до последнего подходят к соответствующим параметрам.
-// С параметрами другого определения в роли supplied - они не шире required.
 fragment remainingArgumentsFit(source: CallSignature, supplied: CallArgument, required: CallArgument) {
     while (argumentFits(source, supplied, required) and supplied=>directlyBeforeOf() and required=>directlyBeforeOf()) {
         body -> {
@@ -1244,8 +1243,90 @@ fragment remainingArgumentsFit(source: CallSignature, supplied: CallArgument, re
     conclude: true;
 }
 
-// Точное совпадение типов аргументов имеет приоритет перед неявным приведением.
-// Выбранное определение здесь уже применимо по числу и типам аргументов.
+// Сравниваем только переданные позиции. Для указателей важны классы объектов.
+lambda sameParameter(left: CallArgument, right: CallArgument) =
+    not left=>hasType() and not right=>hasType() or
+    left=>hasType() and right=>hasType() and left->hasType == right->hasType;
+
+lambda closerParameter(left: CallArgument, right: CallArgument) =
+    left=>hasType() and right=>hasType() and (
+        left->hasType=>inheritedFrom(right->hasType) or
+        left->hasType=>pointsTo() and right->hasType=>pointsTo() and
+        left->hasType->pointsTo=>inheritedFrom(right->hasType->pointsTo)
+    );
+
+// Пропускаем общий префикс. null — все переданные позиции совпали.
+// После первого различия не допускаем ухудшения ни в одной позиции.
+fragment moreSpecific(arg: CallArgument, preferred: CallArgument, other: CallArgument) {
+    while (sameParameter(preferred, other) and arg=>directlyBeforeOf()) {
+        body -> {
+            eval({
+                arg = arg->directlyBeforeOf;
+                preferred = preferred->directlyBeforeOf;
+                other = other->directlyBeforeOf;
+            });
+            conclude: null;
+        }
+        null -> out;
+    };
+    ask (sameParameter(preferred, other)) out false else { conclude: null; };
+    while (true) {
+        body -> {
+            ask (sameParameter(preferred, other) or closerParameter(preferred, other))
+                out true else { conclude: false; };
+            ask (arg=>directlyBeforeOf()) out true else { conclude: true; };
+            eval({
+                arg = arg->directlyBeforeOf;
+                preferred = preferred->directlyBeforeOf;
+                other = other->directlyBeforeOf;
+            });
+            conclude: null;
+        }
+        true -> { conclude: true; }
+        false -> { conclude: false; }
+        null -> { conclude: null; }
+    };
+}
+
+// Проверяем преимущество над каждым применимым соперником после исключения точного совпадения.
+fragment checkMostSpecific(actual: CallSignature, formal: CallSignature) {
+    cycle and ($rival != formal and signatureCandidate(actual, $rival)) with CallSignature rival {
+        body -> {
+            var rivalArg: CallArgument = actual->hasArguments;
+            var rivalParam: CallArgument = rival->hasArguments;
+            `fragment`:remainingArgumentsFit(actual, rivalArg, rivalParam) {
+                true -> out;
+                false -> { conclude: correct; }
+            };
+            var comparedArg: CallArgument = actual->hasArguments;
+            var chosenParam: CallArgument = formal->hasArguments;
+            var otherParam: CallArgument = rival->hasArguments;
+            `fragment`:moreSpecific(comparedArg, chosenParam, otherParam) {
+                true -> {
+                    conclude: correct [
+                        skill = "overload_exact_match_preferred";
+                        RU.explanation = "Подходят несколько определений ${actual.name}. В позициях с разными типами параметров у выбранного определения типы ближе к типам аргументов по наследованию.";
+                        EN.explanation = "Several definitions of ${actual.name} apply. Wherever the parameter types differ, the selected definition has types closer to the argument types in the inheritance hierarchy.";
+                    ];
+                }
+                null -> { conclude: correct; }
+                false -> {
+                    var chosenType: Type = chosenParam->hasType;
+                    conclude: error [
+                        id = "call_most_specific_preferred";
+                        skill = "overload_exact_match_preferred";
+                        RU.explanation = "Параметр выбранного определения ${actual.name} имеет тип ${chosenType.name}. В другом подходящем определении тип этого параметра отличается. Чтобы получить приоритет, выбранный тип должен быть ближе к типу аргумента по наследованию. У ${chosenType.name} такого преимущества нет.";
+                        EN.explanation = "The selected definition of ${actual.name} has a parameter of type ${chosenType.name}. Another applicable definition has a different type for this parameter. To take priority, ${chosenType.name} would have to be closer to the argument type in the inheritance hierarchy. It has no such advantage.";
+                    ];
+                }
+            };
+        }
+        true, null -> { conclude: correct; }
+        false -> { conclude: error; }
+    };
+}
+
+// Точное соответствие имеет приоритет над сравнением по наследованию.
 fragment checkExactPreference(actual: CallSignature, formal: CallSignature) {
     ask (actual=>hasArguments()) out true else { conclude: correct; };
     var chosenSupplied: CallArgument = actual->hasArguments;
@@ -1265,7 +1346,7 @@ fragment checkExactPreference(actual: CallSignature, formal: CallSignature) {
                         EN.explanation = "The argument has type ${originalType.name}, while the selected parameter has type ${convertedType.name}. That implicit conversion is allowed, but an available definition matches the argument types exactly and takes priority.";
                     ];
                 }
-                false, null -> { conclude: correct; }
+                false, null -> { `fragment`:checkMostSpecific(actual, formal); }
             };
         }
         false -> {
@@ -1280,7 +1361,13 @@ fragment checkExactPreference(actual: CallSignature, formal: CallSignature) {
                         false -> { conclude: false; }
                     };
                     `fragment`:remainingArgumentsFit(actual, alternativeSupplied, alternativeRequired) {
-                        true -> { conclude: correct [skill = "overload_exact_match_preferred";]; }
+                        true -> {
+                            conclude: correct [
+                                skill = "overload_exact_match_preferred";
+                                RU.explanation = "Типы аргументов точно совпадают с типами параметров выбранного определения ${actual.name}. Точное совпадение имеет приоритет перед неявным приведением.";
+                                EN.explanation = "The argument types exactly match the parameter types of the selected definition of ${actual.name}. An exact match takes priority over an implicit conversion.";
+                            ];
+                        }
                         false -> { conclude: false; }
                     };
                 }
@@ -1291,70 +1378,6 @@ fragment checkExactPreference(actual: CallSignature, formal: CallSignature) {
 }
 
 
-// Среди применимых определений выполняется наиболее специфичное: определение, параметры
-// которого не шире параметров других. Соперника с точным соответствием типов объясняет
-// checkExactPreference.
-// Выбранное определение здесь уже применимо.
-fragment checkMostSpecific(actual: CallSignature, formal: CallSignature) {
-    ask (actual=>hasArguments()) out true else { conclude: correct; };
-    agg and {
-        narrower -> {
-            // Соперник с более узкими параметрами, но не точное соответствие: аргументы
-            // подходят к его параметрам, а его параметры - не к аргументам.
-            var narrowerRival: CallSignature = formal;
-            cycle or ($rival != formal and signatureCandidate(actual, $rival)) with CallSignature rival {
-                body -> {
-                    var rivalArg: CallArgument = actual->hasArguments;
-                    var rivalParam: CallArgument = rival->hasArguments;
-                    `fragment`:remainingArgumentsFit(actual, rivalArg, rivalParam) { true -> out; false -> { conclude: false; } };
-                    var rivalNarrow: CallArgument = rival->hasArguments;
-                    var formalWide: CallArgument = formal->hasArguments;
-                    `fragment`:remainingArgumentsFit(rival, rivalNarrow, formalWide) { true -> out; false -> { conclude: false; } };
-                    var formalNarrow: CallArgument = formal->hasArguments;
-                    var rivalWide: CallArgument = rival->hasArguments;
-                    `fragment`:remainingArgumentsFit(formal, formalNarrow, rivalWide) { true -> { conclude: false; } false -> out; };
-                    var rivalAsArg: CallArgument = rival->hasArguments;
-                    var argAsParam: CallArgument = actual->hasArguments;
-                    `fragment`:remainingArgumentsFit(rival, rivalAsArg, argAsParam) { true -> { conclude: false; } false -> out; };
-                    conclude: true with (narrowerRival = rival);
-                }
-                true -> out;
-                false, null -> { conclude: correct; }
-            };
-            var narrowParameter: CallArgument = narrowerRival->hasArguments;
-            var wideParameter: CallArgument = formal->hasArguments;
-            `fragment`:firstConversion(narrowerRival, narrowParameter, wideParameter) out true;
-            var wideType: Type = wideParameter->hasType;
-            conclude: error [
-                id = "call_most_specific_preferred";
-                skill = "overload_exact_match_preferred";
-                RU.explanation = "Параметр выбранного определения имеет тип ${wideType.name}. Аргументы подходят и к другому определению ${actual.name}, у которого соответствующий параметр более узкого типа: этот тип неявно приводится к ${wideType.name}. Выполняется определение с самыми узкими типами параметров.";
-                EN.explanation = "The selected definition has a parameter of type ${wideType.name}. The arguments also fit another definition of ${actual.name} whose corresponding parameter has a narrower type that converts implicitly to ${wideType.name}. The definition with the narrowest parameter types runs.";
-            ];
-        };
-        true -> {
-            // Выбор подтверждается, если было из чего выбирать: применимое определение
-            // с более широкими параметрами.
-            cycle or ($widerRival != formal and signatureCandidate(actual, $widerRival)) with CallSignature widerRival {
-                body -> {
-                    var widerArg: CallArgument = actual->hasArguments;
-                    var widerParam: CallArgument = widerRival->hasArguments;
-                    `fragment`:remainingArgumentsFit(actual, widerArg, widerParam) { true -> out; false -> { conclude: false; } };
-                    var chosenNarrow: CallArgument = formal->hasArguments;
-                    var widerWide: CallArgument = widerRival->hasArguments;
-                    `fragment`:remainingArgumentsFit(formal, chosenNarrow, widerWide) { true -> out; false -> { conclude: false; } };
-                    var widerNarrow: CallArgument = widerRival->hasArguments;
-                    var chosenWide: CallArgument = formal->hasArguments;
-                    `fragment`:remainingArgumentsFit(widerRival, widerNarrow, chosenWide) { true -> { conclude: false; } false -> { conclude: true; } };
-                }
-                true -> { conclude: correct [skill = "overload_exact_match_preferred";]; }
-                false, null -> { conclude: correct; }
-            };
-        }
-        false -> { conclude: error; }
-        null -> { conclude: correct; }
-    };
-}
 
 
 // Поиск метода и выбор перегрузки засчитываются, только если было из чего выбирать:
@@ -1553,7 +1576,6 @@ fragment checkProcedureBinding() {
                 overriding -> { `fragment`:checkOwnerPreference(callSignature, selectedSignature, receiverAct); };
                 choice -> { `fragment`:confirmDefinitionChoice(callSignature, selectedSignature, receiverAct); };
                 exact -> { `fragment`:checkExactPreference(callSignature, selectedSignature); };
-                specific -> { `fragment`:checkMostSpecific(callSignature, selectedSignature); };
                 true, null -> { conclude: null; }
                 false -> { conclude: error; }
             };

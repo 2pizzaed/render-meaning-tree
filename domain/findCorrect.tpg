@@ -37,9 +37,7 @@ lambda argumentFits(source: CallSignature, supplied: CallArgument, required: Cal
 lambda knownObjectClass(R: TraceAct) =
     R->hasAction->derivedFrom.role == "receiver" and R=>hasValue() and R->hasValue=>hasType();
 
-// Копия из main.tpg: аргументы от supplied до последнего подходят к соответствующим
-// параметрам. С параметрами другого определения в роли supplied - они не шире required.
-// supplied и required - курсоры вызывающего: так фрагмент можно вызвать несколько раз в одной ветви.
+// Проверка применимости к аргументам вызова.
 fragment remainingArgumentsFit(source: CallSignature, supplied: CallArgument, required: CallArgument) {
     while (argumentFits(source, supplied, required) and supplied=>directlyBeforeOf() and required=>directlyBeforeOf()) {
         body -> {
@@ -135,10 +133,52 @@ fragment findMoreSpecificOwner(actual: CallSignature, formal: CallSignature, pre
 }
 
 
-// Выбор перегрузки: сначала точное соответствие типов; затем наиболее специфичное
-// применимое определение: его параметры не шире параметров любого другого применимого.
-// Точное соответствие - частный случай наиболее специфичного, но проверяется первым:
-// в C++ приведения числовых типов взаимны, и специфичность их не различает.
+// Сравниваем только переданные позиции. Для указателей важны классы объектов.
+lambda sameParameter(left: CallArgument, right: CallArgument) =
+    not left=>hasType() and not right=>hasType() or
+    left=>hasType() and right=>hasType() and left->hasType == right->hasType;
+
+lambda closerParameter(left: CallArgument, right: CallArgument) =
+    left=>hasType() and right=>hasType() and (
+        left->hasType=>inheritedFrom(right->hasType) or
+        left->hasType=>pointsTo() and right->hasType=>pointsTo() and
+        left->hasType->pointsTo=>inheritedFrom(right->hasType->pointsTo)
+    );
+
+// Пропускаем общий префикс. null — все переданные позиции совпали.
+// После первого различия не допускаем ухудшения ни в одной позиции.
+fragment moreSpecific(arg: CallArgument, preferred: CallArgument, other: CallArgument) {
+    while (sameParameter(preferred, other) and arg=>directlyBeforeOf()) {
+        body -> {
+            eval({
+                arg = arg->directlyBeforeOf;
+                preferred = preferred->directlyBeforeOf;
+                other = other->directlyBeforeOf;
+            });
+            conclude: null;
+        }
+        null -> out;
+    };
+    ask (sameParameter(preferred, other)) out false else { conclude: null; };
+    while (true) {
+        body -> {
+            ask (sameParameter(preferred, other) or closerParameter(preferred, other))
+                out true else { conclude: false; };
+            ask (arg=>directlyBeforeOf()) out true else { conclude: true; };
+            eval({
+                arg = arg->directlyBeforeOf;
+                preferred = preferred->directlyBeforeOf;
+                other = other->directlyBeforeOf;
+            });
+            conclude: null;
+        }
+        true -> { conclude: true; }
+        false -> { conclude: false; }
+        null -> { conclude: null; }
+    };
+}
+
+// Сначала точное совпадение, затем приоритет по наследованию.
 // mutex требует единственного подходящего определения, а не первого в файле.
 // Перегрузка выбирается по объявленному типу получателя, тело виртуального метода -
 // по классу объекта (receiverAct - последний акт трассы перед входом в тело).
@@ -161,9 +201,8 @@ fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct, rec
             `fragment`:enterExecutedBody(boundSignature, receiverAct, definition);
         }
         false, null -> {
-            // Применимое определение, параметры которого не шире параметров любого
-            // другого применимого определения. У вызова здесь есть аргументы: вызов без
-            // аргументов точно соответствует любому кандидату.
+            // Без точного совпадения выбираем единственное применимое определение
+            // или то, которое предпочтительнее всех остальных по наследованию.
             cycle mutex (signatureCandidate(actualSignature, $compatible)) with CallSignature compatible {
                 body -> {
                     var compatibleArg: CallArgument = actualSignature->hasArguments;
@@ -172,8 +211,7 @@ fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct, rec
                         true -> out;
                         false -> { conclude: null; }
                     };
-                    // Соперник: применимое определение, к параметрам которого параметры
-                    // compatible не подходят.
+                    // Исключаем кандидата, если он уступает сопернику или несравним с ним.
                     cycle or (signatureCandidate(actualSignature, $rival) and $rival != compatible) with CallSignature rival {
                         body -> {
                             var rivalArg: CallArgument = actualSignature->hasArguments;
@@ -182,10 +220,11 @@ fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct, rec
                                 true -> out;
                                 false -> { conclude: false; }
                             };
+                            var comparedArg: CallArgument = actualSignature->hasArguments;
                             var narrowParam: CallArgument = compatible->hasArguments;
                             var wideParam: CallArgument = rival->hasArguments;
-                            `fragment`:remainingArgumentsFit(compatible, narrowParam, wideParam) {
-                                true -> { conclude: false; }
+                            `fragment`:moreSpecific(comparedArg, narrowParam, wideParam) {
+                                true, null -> { conclude: false; }
                                 false -> { conclude: true; }
                             };
                         }

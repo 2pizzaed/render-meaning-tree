@@ -26,7 +26,6 @@ type Outcome = list[str] | str
 # findCorrect не выбрал определение, генератор отклоняет фрагмент без понятной причины.
 NO_DEFINITION = "AmbiguousOrMissingProcedure"
 OBJECT_CLASS_UNKNOWN = "класс объекта в вызове f не виден по коду"
-BOXING = "примитивный тип и его обёртка смешаны"
 # Тренажёр выбрал не то определение, что Meaning Tree.
 OTHER_THAN_MT = "а программа выбирает"
 
@@ -278,6 +277,7 @@ SITUATIONS = [
         "java",
         _java("", "f(1);", "static int f(long x) {return 1;} static int f(double x) {return 2;}"),
         ["Main.f(long)"],
+        NO_DEFINITION,
     ),
     # Ближайший предок: f(A), f(B) с объектом C
     _case(
@@ -297,20 +297,64 @@ SITUATIONS = [
         "C* c = new C(); int r = f(c);",
         ["f(B*)"],
     ),
+    # При нескольких аргументах преимущество должно сохраняться во всех позициях.
+    _case(
+        "nearest_ancestor_two_arguments-java",
+        "java",
+        _java(
+            "class A {} class B extends A {} class C extends B {}",
+            "f(new C(), new C());",
+            "static int f(A x, A y) {return 1;} static int f(B x, A y) {return 2;}",
+        ),
+        ["Main.f(B, A)"],
+    ),
+    _case(
+        "incomparable_ancestors-java",
+        "java",
+        _java(
+            "class A {} class B extends A {} class C extends B {}",
+            "f(new C(), new C());",
+            "static int f(B x, A y) {return 1;} static int f(A x, B y) {return 2;}",
+        ),
+        [],
+        "неоднозначный вызов",
+    ),
     # Упаковка
     _case(
         "boxing_single-java",
         "java",
         _java("", "boxed(1);", "static int boxed(Integer x) {return 1;}"),
         ["Main.boxed(Integer)"],
-        BOXING,
     ),
     _case(
         "boxing_priority-java",
         "java",
         _java("", "f(1);", "static int f(long x) {return 1;} static int f(Integer x) {return 2;}"),
         ["Main.f(long)"],
-        BOXING,
+        NO_DEFINITION,
+    ),
+    _case(
+        "unboxing_single-java",
+        "java",
+        _java("", "Integer v = 1; f(v);", "static int f(int x) {return 1;}"),
+        ["Main.f(int)"],
+    ),
+    _case(
+        "unboxing_widening-java",
+        "java",
+        _java("", "Integer v = 1; f(v);", "static int f(long x) {return 1;}"),
+        ["Main.f(long)"],
+    ),
+    _case(
+        "unboxing_priority-java",
+        "java",
+        _java(
+            "",
+            "Integer v = 1; f(v);",
+            "static int f(Object x) {return 1;} static int f(int x) {return 2;}",
+        ),
+        ["Main.f(Object)"],
+        NO_DEFINITION,
     ),
     # Перегрузки примитива и его обёртки
     _case(
@@ -318,7 +362,6 @@ SITUATIONS = [
         "java",
         _java("", "f(1);", "static int f(int x) {return 1;} static int f(Integer x) {return 2;}"),
         ["Main.f(int)"],
-        BOXING,
     ),
     _case(
         "primitive_and_wrapper_with_wrapper-java",
@@ -329,7 +372,6 @@ SITUATIONS = [
             "static int f(int x) {return 1;} static int f(Integer x) {return 2;}",
         ),
         ["Main.f(Integer)"],
-        BOXING,
     ),
     _case(
         "primitive_and_wrapper_with_short-java",
@@ -340,7 +382,6 @@ SITUATIONS = [
             "static int f(int x) {return 1;} static int f(Integer x) {return 2;}",
         ),
         ["Main.f(int)"],
-        BOXING,
     ),
     # Перегрузка и переопределение в одном вызове
     _case(
@@ -406,14 +447,14 @@ SITUATIONS = [
         "class B : public A { public: int f() override {return 2;} };\nA* a = new B(); int r = a->f();",
         ["B.f()"],
     ),
-    # Python: переопределение решает имя, а не параметры
+    # До учёта сокрытия по имени переданный x подходит обоим, а y не передан.
     _case(
         "override_other_arg_count-python",
         "python",
         "class A:\n def f(self, x):\n  return 1\nclass B(A):\n def f(self, x, y=0):\n  return 2\n"
         "b = B()\nr = b.f(1)\n",
         ["B.f(_, _)"],
-        OTHER_THAN_MT,
+        NO_DEFINITION,
     ),
     _case(
         "override_other_annotations-python",

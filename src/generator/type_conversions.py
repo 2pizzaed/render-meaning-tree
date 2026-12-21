@@ -1,4 +1,4 @@
-"""Правила преобразования значений; языковые LOQI-теги остаются неизменными."""
+"""Правила преобразования значений по языковым тегам LOQI."""
 
 from collections.abc import Iterable
 
@@ -70,30 +70,32 @@ _CPP_ARITHMETIC = frozenset(
     for suffix in STANDARD_TYPES["c++"].values()
     if suffix not in {"void", "string"}
 )
+
+
+def _java_casts() -> dict[str, frozenset[str]]:
+    """Упаковать можно только исходный примитив, после распаковки допустимо расширение."""
+    widening = {
+        "bool": (),
+        "byte": ("short", "int", "long", "float", "double"),
+        "short": ("int", "long", "float", "double"),
+        "char": ("int", "long", "float", "double"),
+        "int": ("long", "float", "double"),
+        "long": ("float", "double"),
+        "float": ("double",),
+        "double": (),
+    }
+    casts = {"type_string": frozenset({"type_object"})}
+    for name, wider in widening.items():
+        primitive, wrapper = f"type_{name}", f"type_boxed_{name}"
+        targets = frozenset({"type_object", *(f"type_{t}" for t in wider)})
+        casts[primitive] = targets | {wrapper}
+        casts[wrapper] = targets | {primitive}
+    return casts
+
+
 _BUILTIN_CASTS: dict[SupportedProgrammingLanguage, dict[str, frozenset[str]]] = {
     "c++": {source: _CPP_ARITHMETIC - {source} for source in _CPP_ARITHMETIC},
-    "java": {
-        "type_bool": frozenset({"type_object"}),
-        "type_byte": frozenset(
-            {"type_short", "type_int", "type_long", "type_float", "type_double", "type_object"}
-        ),
-        "type_short": frozenset(
-            {"type_int", "type_long", "type_float", "type_double", "type_object"}
-        ),
-        "type_char": frozenset(
-            {"type_int", "type_long", "type_float", "type_double", "type_object"}
-        ),
-        "type_int": frozenset({"type_long", "type_float", "type_double", "type_object"}),
-        "type_long": frozenset({"type_float", "type_double", "type_object"}),
-        "type_float": frozenset({"type_double", "type_object"}),
-        "type_double": frozenset({"type_object"}),
-        "type_string": frozenset({"type_object"}),
-        **{
-            "type_" + suffix: frozenset({"type_object"})
-            for suffix in STANDARD_TYPES["java"].values()
-            if suffix.startswith("boxed_")
-        },
-    },
+    "java": _java_casts(),
     # Числовые связи Python описывают смешанную арифметику, не конверсию аргументов.
     "python": {
         "type_bool": frozenset(

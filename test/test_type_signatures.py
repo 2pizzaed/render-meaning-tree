@@ -171,13 +171,15 @@ def test_java_boxed_types_reference_wrapper_tag_objects() -> None:
         "static int f(int x) {return 0;} static int f(Integer x) {return 0;}",
     ],
 )
-def test_java_call_mixing_primitive_and_wrapper_is_rejected(overloads: str) -> None:
-    with pytest.raises(ValueError, match="боксинг не поддерживается"):
-        code_snippet_to_registry(
-            f"class Main {{ {overloads} public static void main(String[] args) {{ f(1); }} }}",
-            language="java",
-            mode="full",
-        )
+def test_java_boxing_preserves_the_argument_type(overloads: str) -> None:
+    registry = code_snippet_to_registry(
+        f"class Main {{ {overloads} public static void main(String[] args) {{ f(1); }} }}",
+        language="java",
+        mode="full",
+    )
+    [call] = [s for s in registry.call_signatures.values() if s.call and s.name == "f"]
+    assert call.arguments[0].type is registry.types["int"]
+    assert registry.types["int"] is not registry.types["Integer"]
 
 
 @pytest.mark.parametrize(

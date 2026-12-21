@@ -8,7 +8,13 @@ from src.tpg_domain import query_expression, validate_domain_loqi
 @pytest.mark.parametrize(
     ("tag", "targets", "primitive", "kind", "bool_parents"),
     [
-        ("java", {"type_long", "type_float", "type_double", "type_object"}, True, "value", set()),
+        (
+            "java",
+            {"type_long", "type_float", "type_double", "type_boxed_int", "type_object"},
+            True,
+            "value",
+            set(),
+        ),
         (
             "python",
             {"type_float", "type_complex", "type_object"},
@@ -116,14 +122,15 @@ def test_language_tags_distinguish_floating_point_to_int_conversion(
 @pytest.mark.parametrize(
     ("source", "targets"),
     [
-        # Боксинг не моделируется: примитив не приводится к обёртке, но приводится к Object;
-        # обёртка - только к Object.
-        ("type_int", {"type_long", "type_float", "type_double", "type_object"}),
-        ("type_boxed_int", {"type_object"}),
-        ("type_boxed_bool", {"type_object"}),
+        (
+            "type_short",
+            {"type_int", "type_long", "type_float", "type_double", "type_boxed_short", "type_object"},
+        ),
+        ("type_boxed_int", {"type_int", "type_long", "type_float", "type_double", "type_object"}),
+        ("type_boxed_bool", {"type_bool", "type_object"}),
     ],
 )
-def test_java_wrapper_types_are_not_boxing_converted(
+def test_java_boxing_and_unboxing_targets(
     tmp_path: Path, source: str, targets: set[str]
 ) -> None:
     situation = tmp_path / "empty.loqi"

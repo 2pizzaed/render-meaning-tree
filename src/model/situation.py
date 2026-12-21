@@ -75,10 +75,11 @@ class Type:
     implicitly_casts_to: list[Type] = field(default_factory=list)
     # Предопределённый объект языкового тега: экспортируется ссылкой, без объявления.
     domain_id: str | None = None
-    # Структура C++-типа для правил преобразования; в LOQI выводятся готовые связи.
+    # Для преобразований важен const, для сравнения классов за указателями — нет.
     builtin_id: str | None = None
     is_const: bool = False
     target_type: Type | None = None
+    unqualified: Type | None = None
 
     def with_ancestors(self) -> list[Type]:
         """Этот тип и все его предки, начиная с ближайших."""

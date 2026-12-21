@@ -7,7 +7,6 @@ from itertools import pairwise
 from typing import cast
 
 from src.ast_managers import ast_parent_types, ast_type_name
-from src.generator.exceptions import BoxingNotSupportedError
 from src.generator.registry import SituationRegistry
 from src.generator.type_conversions import STANDARD_TYPES, TypeConversionRegistry
 from src.model.situation import (
@@ -53,40 +52,8 @@ _PROCEDURES = {
 
 
 def generate_types_and_signatures(registry: SituationRegistry) -> None:
-    """Заполнить реестр типов и сигнатур после построения конструктов.
-
-    Raises:
-        BoxingNotSupportedError: аргумент или параметр одноимённых определений требует
-            боксинга или распаковки.
-    """
-    builder = _TypeSignatureBuilder(registry)
-    builder.generate()
-    _reject_boxing(registry)
-
-
-def _needs_boxing(argument: Type | None, parameter: Type | None) -> bool:
-    """Примитив передаётся в свою или чужую обёртку либо обёртка - в примитив."""
-    if argument is None or parameter is None:
-        return False
-    boxed = "type_boxed_"
-    argument_id, parameter_id = argument.domain_id or "", parameter.domain_id or ""
-    return (argument.is_primitive and parameter_id.startswith(boxed)) or (
-        parameter.is_primitive and argument_id.startswith(boxed)
-    )
-
-
-def _reject_boxing(registry: SituationRegistry) -> None:
-    """Отклонить вызов, у одноимённого определения которого аргумент требует боксинга."""
-    signatures = registry.call_signatures.values()
-    for call in (signature for signature in signatures if signature.call is not None):
-        for definition in (s for s in signatures if s.procedure_body is not None and s.name == call.name):
-            for argument, parameter in zip(call.arguments, definition.arguments, strict=False):
-                if _needs_boxing(argument.type, parameter.type):
-                    assert argument.type is not None and parameter.type is not None
-                    raise BoxingNotSupportedError(
-                        f"вызов {call.name}: примитивный тип и его обёртка смешаны "
-                        f"({argument.type.name} и {parameter.type.name}), боксинг не поддерживается"
-                    )
+    """Заполнить реестр типов и сигнатур после построения конструктов."""
+    _TypeSignatureBuilder(registry).generate()
 
 
 def _node(value: object) -> Node | None:
@@ -269,6 +236,10 @@ class _TypeSignatureBuilder:
                 for parent in ast_parent_types(declaration)
                 if (parent_type := self._type(parent)) is not None
             ]
+            if self.code.language == "java" and not type_.parents and type_.domain_id is None:
+                root = self.registry.types.get("Object")
+                if root is not None and root.domain_id == "type_object":
+                    type_.parents.append(root)
         for declaration in self.declarations.values():
             type_ = self._type(_node(declaration.get("type_node")))
             if type_ is None:
@@ -327,9 +298,10 @@ class _TypeSignatureBuilder:
         if self.code.language == "c++":
             self._normalize_cpp_arguments()
         for type_ in self.registry.types.values():
-            if type_.name.startswith("const "):
+            if type_.is_const and type_.name.startswith("const "):
                 unqualified = self.registry.types.get(type_.name.removeprefix("const "))
                 if unqualified is not None:
+                    type_.unqualified = unqualified
                     type_.is_abstract = unqualified.is_abstract
                     type_.parents = unqualified.parents.copy()
             type_.implicitly_casts_to.extend(type_.with_ancestors()[1:])

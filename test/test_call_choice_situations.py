@@ -292,8 +292,7 @@ SITUATIONS = [
         "c++",
         "struct A {}; struct B : A {}; struct C : B {};\nint f(A* x) {return 1;} int f(B* x) {return 2;}\n"
         "C* c = new C(); int r = f(c);",
-        ["f(B)"],
-        NO_DEFINITION,
+        ["f(B*)"],
     ),
     # Упаковка
     _case(
@@ -446,8 +445,7 @@ SITUATIONS = [
         "derived_to_base_pointer-cpp",
         "c++",
         "struct A {}; struct B : A {};\nint g(A* a) { return 1; }\nB* b = new B(); int r = g(b);",
-        ["g(A)"],
-        NO_DEFINITION,
+        ["g(A*)"],
     ),
     _case(
         "derived_to_base_value-cpp",
@@ -455,7 +453,6 @@ SITUATIONS = [
         "struct A { int f() {return 1;} }; struct B : A {};\nint h(A a) { return a.f(); }\n"
         "B b; int r = h(b);",
         ["h(A)", "A.f()"],
-        NO_DEFINITION,
     ),
     _case(
         "virtual_call_through_base_pointer_parameter-cpp",

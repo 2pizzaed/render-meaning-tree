@@ -68,6 +68,25 @@ def test_cpp_qualified_types_export_value_conversions(tmp_path: Path) -> None:
     assert "obj type_double :" not in loqi
 
 
+def test_cpp_base_conversions_follow_inheritance_only_one_pointer_level_deep() -> None:
+    registry = code_snippet_to_registry(
+        "struct A {}; struct B : A {}; struct C : B {}; struct D {}; "
+        "void f(A* a, C* c, D* d, const A* ca, const C* cc, A** aa, C** cc2) {}",
+        language="c++",
+        mode="full",
+    )
+    types = registry.types
+    assert types["A"] in types["C"].implicitly_casts_to
+    assert types["C"] not in types["A"].implicitly_casts_to
+    assert types["A*"] in types["C*"].implicitly_casts_to
+    assert types["C*"] not in types["A*"].implicitly_casts_to
+    assert types["D*"] not in types["C*"].implicitly_casts_to
+    assert types["const A*"] in types["C*"].implicitly_casts_to
+    assert types["const A*"] in types["const C*"].implicitly_casts_to
+    assert types["A*"] not in types["const C*"].implicitly_casts_to
+    assert types["A**"] not in types["C**"].implicitly_casts_to
+
+
 def test_cpp_nested_pointers_do_not_inherit_numeric_or_unsafe_const_casts() -> None:
     registry = code_snippet_to_registry(
         "void f(int** p, const int** cp, int* const* pc, double** dp) {}",

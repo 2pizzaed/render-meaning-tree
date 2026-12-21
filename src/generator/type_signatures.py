@@ -328,14 +328,8 @@ class _TypeSignatureBuilder:
                 unqualified = self.registry.types.get(type_.name.removeprefix("const "))
                 if unqualified is not None:
                     type_.is_abstract = unqualified.is_abstract
-        if self.code.language in {"java", "python"}:
-            for type_ in self.registry.types.values():
-                pending = list(type_.parents)
-                while pending:
-                    parent = pending.pop(0)
-                    if parent is not type_ and parent not in type_.implicitly_casts_to:
-                        type_.implicitly_casts_to.append(parent)
-                        pending.extend(parent.parents)
+                    type_.parents = unqualified.parents.copy()
+            type_.implicitly_casts_to.extend(type_.with_ancestors()[1:])
         self.conversions.populate(self.registry.types.values())
 
     def _type(self, node: Node | None) -> Type | None:

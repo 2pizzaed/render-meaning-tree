@@ -181,10 +181,12 @@ class TypeConversionRegistry:
                     return False
                 if source_item.is_const and not target_item.is_const:
                     return False
-                return (
-                    target_item.builtin_id or target_item.domain_id
-                ) == "type_void" or _same_type(
-                    source_item, target_item, ignore_const=True
+                if (target_item.builtin_id or target_item.domain_id) == "type_void":
+                    return True
+                # Сравниваем только один уровень: B* → A* не даёт B** → A**.
+                return any(
+                    _same_type(base, target_item, ignore_const=True)
+                    for base in source_item.with_ancestors()
                 )
             if target.kind is TypeKind.POINTER:
                 return False

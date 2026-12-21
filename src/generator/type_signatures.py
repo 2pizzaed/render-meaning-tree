@@ -439,10 +439,16 @@ class _TypeSignatureBuilder:
         prototype_arguments = _arguments(prototype)
         arguments: list[CallArgument] = []
         for index, argument in enumerate(_arguments(declaration)):
+            # В Python аннотация параметра не ограничивает допустимые аргументы.
+            parameter_type = (
+                None
+                if self.code.language == "python"
+                else self._type(_node(argument.get("target_type")))
+            )
             arguments.append(
                 CallArgument(
                     argument["id"],
-                    self._type(_node(argument.get("target_type"))),
+                    parameter_type,
                     argument.get("initial") is not None
                     or (
                         index < len(prototype_arguments)

@@ -418,16 +418,14 @@ SITUATIONS = [
         "python",
         "class A:\n def f(self, x: int):\n  return 1\nclass B(A):\n def f(self, x: float):\n  return 2\n"
         "r = B().f(1)\n",
-        ["B.f(float)"],
-        OTHER_THAN_MT,
+        ["B.f(_)"],
     ),
     # Python не проверяет аннотации при вызове
     _case(
         "annotation_mismatch-python",
         "python",
         "def f(x: int):\n return x\nr = f(1.5)\n",
-        ["f(int)"],
-        NO_DEFINITION,
+        ["f(_)"],
     ),
     # C++: ссылки и передача потомка в параметр-предок
     _case(

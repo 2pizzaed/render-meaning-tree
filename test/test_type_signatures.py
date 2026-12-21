@@ -42,17 +42,20 @@ def test_standard_types_reference_language_tag_objects(
 ) -> None:
     registry = code_snippet_to_registry(code, language=language, mode="full")
     signature = next(s for s in registry.call_signatures.values() if s.name == "f")
+    _, loqi = registry_to_loqi(registry)
     for argument, name, suffix in zip(signature.arguments, names, ids, strict=True):
-        assert argument.type is registry.types[name]
-        assert argument.type is not None
-        assert argument.type.domain_id == f"type_{suffix}"
+        builtin = registry.types[name]
+        assert builtin.domain_id == f"type_{suffix}"
+        assert f"obj type_{suffix} :" not in loqi
+        if language == "python":
+            assert argument.type is None
+            assert f"hasType(type_{suffix})" not in loqi
+        else:
+            assert argument.type is builtin
+            assert f"hasType(type_{suffix})" in loqi
     assert signature.return_type is not None
     expected_return = "type_float" if language == "python" else "type_double"
     assert signature.return_type.domain_id == expected_return
-    _, loqi = registry_to_loqi(registry)
-    for suffix in ids:
-        assert f"hasType(type_{suffix})" in loqi
-        assert f"obj type_{suffix} :" not in loqi
     situation = tmp_path / "situation.loqi"
     situation.write_text(loqi, encoding="utf-8")
     assert validate_domain_loqi(situation, "domain", tag=language.replace("c++", "cpp"))
@@ -110,7 +113,7 @@ def test_void_none_and_qualified_primitive_pointer_types(tmp_path: Path) -> None
     signature = next(iter(python.call_signatures.values()))
     assert signature.return_type is python.types["NoneType"]
     assert signature.return_type is not None
-    assert signature.arguments[0].type is signature.return_type
+    assert signature.arguments[0].type is None
     assert signature.return_type.domain_id == "type_none"
     assert not signature.return_type.is_primitive
 
@@ -267,7 +270,7 @@ class B(A):
     assert method.owner is registry.types["B"]
     assert method.return_type is registry.types["A"]
     assert method.total_arg_count == 1 and method.required_arg_count == 0
-    assert method.arguments[0].type is registry.types["A"]
+    assert method.arguments[0].type is None
     b_casts = registry.types["B"].implicitly_casts_to
     assert b_casts[0] is registry.types["A"]
     assert [t.domain_id for t in b_casts[1:]] == ["type_object"]

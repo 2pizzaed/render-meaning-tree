@@ -5,6 +5,7 @@
 поведение меняется, исход строки обновляется - таблица показывает, что поддержано.
 """
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,8 @@ import pytest
 from src.ast_managers import prepare_code
 from src.generator.fragment import definition_choice_rejections, signature_label
 from src.generator.pipeline import LearningProblemGeneratorPipeline
+from src.generator.problems import ProblemGenerationConfig
+from src.generator.utilities import code_snippet_to_problems
 from src.helpers.tpg.reasoning import solve_graph_full_reasoning
 from src.types import SupportedProgrammingLanguage
 
@@ -590,6 +593,7 @@ def _trainer_outcome(
 @pytest.mark.parametrize(("language", "code", "executes", "outcome"), SITUATIONS)
 def test_trainer_enters_definitions_like_program(
     tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
     language: SupportedProgrammingLanguage,
     code: str,
     executes: list[str],
@@ -600,3 +604,11 @@ def test_trainer_enters_definitions_like_program(
         assert isinstance(actual, str) and outcome in actual, actual
     else:
         assert actual == (executes if outcome is None else outcome)
+
+    if outcome == NO_DEFINITION:
+        with caplog.at_level(logging.INFO, logger="src.pipeline"):
+            problems = code_snippet_to_problems(
+                code, language=language, mode="full", config=ProblemGenerationConfig(temp_root=tmp_path)
+            )
+        assert problems == []
+        assert "findCorrect не построил трассу" in caplog.text

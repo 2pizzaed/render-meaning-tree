@@ -86,19 +86,26 @@ def test_language_tag_standard_types(
 
 
 @pytest.mark.parametrize(
-    ("tag", "expected"),
-    [("java", False), ("python", False), ("cpp", True)],
+    ("tag", "source", "expected"),
+    [
+        ("java", "float", False),
+        ("python", "float", False),
+        ("cpp", "float", True),
+        ("java", "double", False),
+        ("cpp", "double", True),
+    ],
 )
-def test_language_tags_distinguish_float_to_int_conversion(
+def test_language_tags_distinguish_floating_point_to_int_conversion(
     tmp_path: Path,
     tag: str,
+    source: str,
     expected: bool,
 ) -> None:
     situation = tmp_path / "empty.loqi"
     situation.write_text("", encoding="utf-8")
     result = query_expression(
         situation,
-        "find Type T { $T == obj:type_int and obj:type_float=>implicitlyCastsTo($T) }",
+        f"find Type T {{ $T == obj:type_int and obj:type_{source}=>implicitlyCastsTo($T) }}",
         model_dir="domain",
         tag=tag,
     )

@@ -532,6 +532,95 @@ def test_find_correct_chooses_overload_like_meaning_tree(
     assert expected is not None and entered == [expected.ast_id]
 
 
+@pytest.mark.parametrize("reverse", [False, True], ids=["original", "reversed"])
+@pytest.mark.parametrize(
+    ("language", "parameters", "statement", "expected"),
+    [
+        ("java", ("int", "long", "double"), "f(1);", "int"),
+        ("java", ("long", "double"), "f(1);", "long"),
+        ("java", ("long", "boolean"), "f(1);", "long"),
+        ("java", ("A", "B"), "f(new C());", "B"),
+        ("c++", ("int", "long"), "f(1);", "int"),
+        ("c++", ("int", "A*"), "f(1.5);", "int"),
+        ("c++", ("int&", "double"), "int x = 1; f(x);", "int"),
+        ("c++", ("int&", "double"), "const int x = 1; f(x);", "double"),
+        ("c++", ("int&", "double"), "f(1);", "double"),
+        ("c++", ("int&", "double"), "short x = 1; f(x);", "double"),
+        ("c++", ("const int&", "double"), "f(1);", "int"),
+        ("c++", ("A", "B"), "C c; f(c);", "B"),
+        ("c++", ("A&", "B&"), "C c; f(c);", "B"),
+        ("c++", ("A*", "B*"), "C* c = new C(); f(c);", "B*"),
+    ],
+    ids=[
+        "exact-java", "widening-java", "only-conversion-java", "ancestor-java",
+        "exact-cpp", "only-conversion-cpp", "reference-cpp", "const-variable-cpp",
+        "temporary-cpp", "reference-conversion-cpp", "const-reference-cpp",
+        "ancestor-value-cpp", "ancestor-reference-cpp", "ancestor-pointer-cpp",
+    ],
+)
+def test_hint_and_check_agree_on_only_one_overload(
+    tmp_path: Path,
+    language: SupportedProgrammingLanguage,
+    parameters: tuple[str, ...],
+    statement: str,
+    expected: str,
+    reverse: bool,
+) -> None:
+    modifier = "static " if language == "java" else ""
+    definitions = " ".join(
+        f"{modifier}int f({t} x) {{return 1;}}" for t in (parameters[::-1] if reverse else parameters)
+    )
+    if language == "java":
+        code = (
+            "class A {} class B extends A {} class C extends B {} "
+            f"class Main {{ {definitions} public static void main(String[] args) {{ {statement} }} }}"
+        )
+    else:
+        code = f"struct A {{}}; struct B : A {{}}; struct C : B {{}};\n{definitions}\n{statement}"
+    registry = code_snippet_to_registry(code, language=language, mode="full")
+    [call] = [s for s in registry.call_signatures.values() if s.name == "f" and s.call]
+    _advance_to_call(tmp_path, registry, call)
+
+    # Не восстанавливаем трассу после ответа, чтобы каждый выбор начинался с того же префикса.
+    registry.variables["P"] = registry.trace_acts[-1]
+    bodies: dict[int, str] = {}
+    accepted: list[int] = []
+    for signature in registry.call_signatures.values():
+        body = signature.procedure_body
+        if signature.name != "f" or body is None:
+            continue
+        parameter = signature.arguments[0].type
+        assert parameter is not None
+        bodies[body.ast_id] = parameter.name
+        [body_action] = body.action_by_role("func_body")
+        block = body_action.expands_to()
+        assert block is not None
+        registry.variables["A"] = block.begin_action()
+        result = solve_pipeline_reasoning(
+            tmp_path, registry, model_dir="domain", json_trace=True, restore_exported_trace=False
+        ).result
+        assert not result.exceptions
+        if result.result is True:
+            accepted.append(body.ast_id)
+        else:
+            assert result.result is False
+            texts = serialize_reasoning_result(result, language)["localizedExplanations"]
+            assert isinstance(texts, dict)
+            assert texts["RU"]["explanations"] and texts["EN"]["explanations"]
+            assert "${" not in str(texts)
+
+    assert len(bodies) == len(parameters)
+    assert [bodies[body_id] for body_id in accepted] == [expected]
+    prefix = len(registry.trace_acts)
+    find_graph_next_correct_action(tmp_path, registry, model_dir="domain")
+    entered = [
+        act.action.parent.ast_id
+        for act in registry.trace_acts[prefix:]
+        if act.action.rule.role == "BEGIN" and act.action.parent.ast_id in bodies
+    ]
+    assert entered == accepted
+
+
 @pytest.mark.parametrize(
     ("parameter_type", "return_type", "diagnostics"),
     [

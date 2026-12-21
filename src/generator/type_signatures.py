@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from itertools import pairwise
 from typing import cast
 
@@ -323,6 +324,8 @@ class _TypeSignatureBuilder:
                     None if node.get("qualifier") else self._object_class(_node(node.get("receiver")))
                 ),
             )
+        if self.code.language == "c++":
+            self._normalize_cpp_arguments()
         for type_ in self.registry.types.values():
             if type_.name.startswith("const "):
                 unqualified = self.registry.types.get(type_.name.removeprefix("const "))
@@ -331,6 +334,35 @@ class _TypeSignatureBuilder:
                     type_.parents = unqualified.parents.copy()
             type_.implicitly_casts_to.extend(type_.with_ancestors()[1:])
         self.conversions.populate(self.registry.types.values())
+
+    def _normalize_cpp_arguments(self) -> None:
+        """Отделить передачу по ссылке и верхний const от типа для сравнения."""
+        types = self.registry.types
+        for signature in self.registry.call_signatures.values():
+            for argument in signature.arguments:
+                value = argument.type
+                if value is not None and value.ast_type == "reference_type":
+                    argument.passed_by_explicit_reference = signature.procedure_body is not None
+                    value = value.target_type
+                if value is not None and value.is_const:
+                    argument.is_const = True
+                    name = (
+                        value.name.removesuffix(" const")
+                        if value.kind is TypeKind.POINTER
+                        else value.name.removeprefix("const ")
+                    )
+                    if name not in types:
+                        # У типа без const может не быть собственного узла в AST.
+                        types[name] = replace(
+                            value,
+                            ast_id=argument.ast_id,
+                            name=name,
+                            is_const=False,
+                            domain_id=value.builtin_id,
+                            implicitly_casts_to=[],
+                        )
+                    value = types[name]
+                argument.type = value
 
     def _type(self, node: Node | None) -> Type | None:
         """Объединить употребления типов и привязать встроенные к языковому тегу."""

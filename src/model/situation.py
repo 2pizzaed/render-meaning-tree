@@ -95,6 +95,8 @@ class CallArgument:
     is_default: bool
     next_argument: CallArgument | None = None
     value_category: ValueCategory = ValueCategory.UNKNOWN
+    is_const: bool = False
+    passed_by_explicit_reference: bool = False
 
 
 @dataclass(eq=False, slots=True)

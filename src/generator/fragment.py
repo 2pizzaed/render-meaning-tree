@@ -12,7 +12,7 @@ from src.generator.helpers.call_graph import (
 from src.generator.registry import SituationRegistry
 from src.generator.skills import call_bindings
 from src.generator.value_plan import exact_loop_iterations, is_loop
-from src.model.situation import CallSignature, MethodDispatchKind, Type
+from src.model.situation import CallSignature, MethodDispatchKind, Type, ValueCategory
 from src.types import CALL_NODE_TYPES
 
 # Точки решения для цикломатической сложности, кроме циклов (их ищет иерархия типов).
@@ -70,7 +70,13 @@ def fragment_rejections(
             )
 
     for call in registry.call_signatures.values():
-        if call.call is None or call.object_class is not None:
+        if call.call is None:
+            continue
+        if code.language == "c++":
+            rejection = _reference_rejection(registry, call)
+            if rejection:
+                reasons.append(f"{_at(code, call.ast_id)}вызов {call.name}: {rejection}")
+        if call.object_class is not None:
             continue
         node = code.get_node_by_id(call.ast_id) or {}
         callee, receiver = node.get("function"), node.get("receiver")
@@ -88,6 +94,34 @@ def fragment_rejections(
                 f"а метод переопределён в {overriding.name}"
             )
     return list(dict.fromkeys(reasons))
+
+
+def _reference_rejection(registry: SituationRegistry, call: CallSignature) -> str | None:
+    """Отклонить вызов, если после нормализации нельзя надёжно выбрать перегрузку."""
+    owners = call.owner.with_ancestors() if call.owner else [None]
+    seen: dict[tuple[Type | None, ...], tuple[bool | None, ...]] = {}
+    for formal in registry.call_signatures.values():
+        if (
+            formal.procedure_body is None
+            or formal.name != call.name
+            or formal.owner not in owners
+            or not formal.required_arg_count <= call.total_arg_count <= formal.total_arg_count
+        ):
+            continue
+        types = tuple(a.type for a in formal.arguments)
+        # При передаче по значению верхний const не меняет сигнатуру.
+        qualifiers = tuple(a.is_const if a.passed_by_explicit_reference else None for a in formal.arguments)
+        if types in seen and seen[types] != qualifiers:
+            return "определения различаются только ссылкой или const"
+        seen[types] = qualifiers
+        for actual, parameter in zip(call.arguments, formal.arguments, strict=False):
+            if not parameter.passed_by_explicit_reference or parameter.is_const:
+                continue
+            if actual.value_category is ValueCategory.UNKNOWN:
+                return "неизвестна категория аргумента для передачи по ссылке"
+            if actual.type is None or parameter.type is None:
+                return "неизвестен тип для передачи по ссылке"
+    return None
 
 
 def definition_choice_rejections(registry: SituationRegistry) -> list[str]:

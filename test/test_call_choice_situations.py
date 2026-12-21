@@ -432,14 +432,65 @@ SITUATIONS = [
         "c++",
         "void inc(int& x) { x++; }\nint v = 1; inc(v);",
         ["inc(int)"],
-        NO_DEFINITION,
     ),
     _case(
         "const_reference-cpp",
         "c++",
         "int get(const int& x) { return x; }\nint v = 1; int r = get(v);",
         ["get(int)"],
-        NO_DEFINITION,
+    ),
+    _case(
+        "const_reference_literal-cpp",
+        "c++",
+        "int f(const int& x) {return 1;} int f(double x) {return 2;}\nint r = f(1);",
+        ["f(int)"],
+    ),
+    *[
+        _case(
+            f"mutable_reference_{case}-cpp",
+            "c++",
+            "int f(int& x) {return 1;} int f(double x) {return 2;}\n" + code,
+            [expected],
+        )
+        for case, code, expected in (
+            ("variable", "int v = 1; int r = f(v);", "f(int)"),
+            ("const", "const int v = 1; int r = f(v);", "f(double)"),
+            ("literal", "int r = f(1);", "f(double)"),
+            ("conversion", "short v = 1; int r = f(v);", "f(double)"),
+        )
+    ],
+    _case(
+        "derived_to_base_reference-cpp",
+        "c++",
+        "struct A {}; struct B : A {}; int g(A& a) {return 1;}\nB b; int r = g(b);",
+        ["g(A)"],
+    ),
+    _case(
+        "forward_reference-cpp",
+        "c++",
+        "void inc(int& x) {x++;} void run(int& y) {inc(y);}\nint v = 1; run(v);",
+        ["run(int)", "inc(int)"],
+    ),
+    _case(
+        "nearest_reference_ancestor-cpp",
+        "c++",
+        "struct A {}; struct B : A {}; struct C : B {};\n"
+        "int f(A& a) {return 1;} int f(B& b) {return 2;}\nC c; int r = f(c);",
+        ["f(B)"],
+    ),
+    _case(
+        "reference_only_overloads-cpp",
+        "c++",
+        "int f(int& x) {return 1;} int f(const int& x) {return 2;}\nint r = f(1);",
+        ["f(int)"],
+        "различаются только ссылкой или const",
+    ),
+    _case(
+        "unknown_reference_category-cpp",
+        "c++",
+        "int& get(int& x) {return x;} void f(int& x) {}\nint v = 1; f(get(v));",
+        ["get(int)", "f(int)"],
+        "неизвестна категория аргумента",
     ),
     _case(
         "derived_to_base_pointer-cpp",

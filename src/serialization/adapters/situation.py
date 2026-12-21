@@ -86,6 +86,8 @@ class CallArgumentAdapter:
         return LoqiObjectSpec(
             properties=(
                 ctx.property("isDefault", obj.is_default),
+                ctx.property("isConst", obj.is_const),
+                ctx.property("passedByExplicitReference", obj.passed_by_explicit_reference),
                 ctx.property("value_category", obj.value_category),
             ),
             relationship_links=tuple(relationships),

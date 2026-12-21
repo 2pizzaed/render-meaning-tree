@@ -1129,19 +1129,33 @@ lambda signatureCandidate(actual: CallSignature, formal: CallSignature) =
 lambda sameOrUnknownType(supplied: CallArgument, required: CallArgument) =
     not supplied=>hasType() or not required=>hasType() or supplied->hasType == required->hasType;
 
-lambda argumentFits(supplied: CallArgument, required: CallArgument) =
-    sameOrUnknownType(supplied, required) or supplied->hasType=>implicitlyCastsTo(required->hasType);
+// При сравнении параметров двух определений привязывать объект не требуется.
+lambda bindingAllowed(source: CallSignature, supplied: CallArgument, required: CallArgument) =
+    not required.passedByExplicitReference or required.isConst or not source=>belongsToCall() or (
+        supplied.value_category == ValueCategory:lvalue and not supplied.isConst and
+        supplied=>hasType() and required=>hasType() and (
+            supplied->hasType == required->hasType or supplied->hasType=>inheritedFrom(required->hasType)
+        )
+    );
 
-lambda argumentExact(actual: CallArgument, formal: CallArgument) =
-    not actual=>hasType() and not formal=>hasType() or
-    actual=>hasType() and formal=>hasType() and actual->hasType == formal->hasType;
+lambda argumentFits(source: CallSignature, supplied: CallArgument, required: CallArgument) =
+    bindingAllowed(source, supplied, required) and (
+        sameOrUnknownType(supplied, required) or
+        supplied->hasType=>implicitlyCastsTo(required->hasType)
+    );
+
+lambda argumentExact(source: CallSignature, actual: CallArgument, formal: CallArgument) =
+    bindingAllowed(source, actual, formal) and (
+        not actual=>hasType() and not formal=>hasType() or
+        actual=>hasType() and formal=>hasType() and actual->hasType == formal->hasType
+    );
 
 // Копия из findCorrect.tpg: типы пар совпадают, пока не кончатся аргументы actual.
 fragment exactArgumentsMatch(first: CallSignature, second: CallSignature) {
     ask (not first=>hasArguments()) out false else { conclude: true; };
     var firstExact: CallArgument = first->hasArguments;
     var secondExact: CallArgument = second->hasArguments;
-    while (argumentExact(firstExact, secondExact) and firstExact=>directlyBeforeOf() and secondExact=>directlyBeforeOf()) {
+    while (argumentExact(first, firstExact, secondExact) and firstExact=>directlyBeforeOf() and secondExact=>directlyBeforeOf()) {
         body -> {
             eval({
                 firstExact = firstExact->directlyBeforeOf;
@@ -1151,7 +1165,7 @@ fragment exactArgumentsMatch(first: CallSignature, second: CallSignature) {
         }
         null -> out;
     };
-    ask (argumentExact(firstExact, secondExact) and not firstExact=>directlyBeforeOf()) out true else { conclude: false; };
+    ask (argumentExact(first, firstExact, secondExact) and not firstExact=>directlyBeforeOf()) out true else { conclude: false; };
     conclude: true;
 }
 
@@ -1198,8 +1212,8 @@ fragment checkOwnerPreference(actual: CallSignature, formal: CallSignature, R: T
 // Пары аргумент-параметр перебираются от supplied и required до первой пары с разными
 // известными типами; true, если аргумент этой пары неявно приводится к параметру.
 // supplied и required остаются на этой паре.
-fragment firstConversion(supplied: CallArgument, required: CallArgument) {
-    while (sameOrUnknownType(supplied, required) and supplied=>directlyBeforeOf()) {
+fragment firstConversion(source: CallSignature, supplied: CallArgument, required: CallArgument) {
+    while (bindingAllowed(source, supplied, required) and sameOrUnknownType(supplied, required) and supplied=>directlyBeforeOf()) {
         body -> {
             eval({
                 supplied = supplied->directlyBeforeOf;
@@ -1209,14 +1223,14 @@ fragment firstConversion(supplied: CallArgument, required: CallArgument) {
         }
         null -> out;
     };
-    ask (not sameOrUnknownType(supplied, required) and argumentFits(supplied, required)) out true else { conclude: false; };
+    ask (not sameOrUnknownType(supplied, required) and argumentFits(source, supplied, required)) out true else { conclude: false; };
     conclude: true;
 }
 
 // Аргументы от supplied до последнего подходят к соответствующим параметрам.
 // С параметрами другого определения в роли supplied - они не шире required.
-fragment remainingArgumentsFit(supplied: CallArgument, required: CallArgument) {
-    while (argumentFits(supplied, required) and supplied=>directlyBeforeOf() and required=>directlyBeforeOf()) {
+fragment remainingArgumentsFit(source: CallSignature, supplied: CallArgument, required: CallArgument) {
+    while (argumentFits(source, supplied, required) and supplied=>directlyBeforeOf() and required=>directlyBeforeOf()) {
         body -> {
             eval({
                 supplied = supplied->directlyBeforeOf;
@@ -1226,7 +1240,7 @@ fragment remainingArgumentsFit(supplied: CallArgument, required: CallArgument) {
         }
         null -> out;
     };
-    ask (argumentFits(supplied, required) and not supplied=>directlyBeforeOf()) out true else { conclude: false; };
+    ask (argumentFits(source, supplied, required) and not supplied=>directlyBeforeOf()) out true else { conclude: false; };
     conclude: true;
 }
 
@@ -1236,7 +1250,7 @@ fragment checkExactPreference(actual: CallSignature, formal: CallSignature) {
     ask (actual=>hasArguments()) out true else { conclude: correct; };
     var chosenSupplied: CallArgument = actual->hasArguments;
     var chosenRequired: CallArgument = formal->hasArguments;
-    `fragment`:firstConversion(chosenSupplied, chosenRequired) {
+    `fragment`:firstConversion(actual, chosenSupplied, chosenRequired) {
         true -> {
             // Выбрано определение с приведением: ошибка, если есть определение с точным совпадением.
             cycle or (signatureCandidate(actual, $exactAlternative) and $exactAlternative != formal) with CallSignature exactAlternative {
@@ -1261,11 +1275,11 @@ fragment checkExactPreference(actual: CallSignature, formal: CallSignature) {
                 body -> {
                     var alternativeSupplied: CallArgument = actual->hasArguments;
                     var alternativeRequired: CallArgument = alternative->hasArguments;
-                    `fragment`:firstConversion(alternativeSupplied, alternativeRequired) {
+                    `fragment`:firstConversion(actual, alternativeSupplied, alternativeRequired) {
                         true -> out;
                         false -> { conclude: false; }
                     };
-                    `fragment`:remainingArgumentsFit(alternativeSupplied, alternativeRequired) {
+                    `fragment`:remainingArgumentsFit(actual, alternativeSupplied, alternativeRequired) {
                         true -> { conclude: correct [skill = "overload_exact_match_preferred";]; }
                         false -> { conclude: false; }
                     };
@@ -1292,16 +1306,16 @@ fragment checkMostSpecific(actual: CallSignature, formal: CallSignature) {
                 body -> {
                     var rivalArg: CallArgument = actual->hasArguments;
                     var rivalParam: CallArgument = rival->hasArguments;
-                    `fragment`:remainingArgumentsFit(rivalArg, rivalParam) { true -> out; false -> { conclude: false; } };
+                    `fragment`:remainingArgumentsFit(actual, rivalArg, rivalParam) { true -> out; false -> { conclude: false; } };
                     var rivalNarrow: CallArgument = rival->hasArguments;
                     var formalWide: CallArgument = formal->hasArguments;
-                    `fragment`:remainingArgumentsFit(rivalNarrow, formalWide) { true -> out; false -> { conclude: false; } };
+                    `fragment`:remainingArgumentsFit(rival, rivalNarrow, formalWide) { true -> out; false -> { conclude: false; } };
                     var formalNarrow: CallArgument = formal->hasArguments;
                     var rivalWide: CallArgument = rival->hasArguments;
-                    `fragment`:remainingArgumentsFit(formalNarrow, rivalWide) { true -> { conclude: false; } false -> out; };
+                    `fragment`:remainingArgumentsFit(formal, formalNarrow, rivalWide) { true -> { conclude: false; } false -> out; };
                     var rivalAsArg: CallArgument = rival->hasArguments;
                     var argAsParam: CallArgument = actual->hasArguments;
-                    `fragment`:remainingArgumentsFit(rivalAsArg, argAsParam) { true -> { conclude: false; } false -> out; };
+                    `fragment`:remainingArgumentsFit(rival, rivalAsArg, argAsParam) { true -> { conclude: false; } false -> out; };
                     conclude: true with (narrowerRival = rival);
                 }
                 true -> out;
@@ -1309,7 +1323,7 @@ fragment checkMostSpecific(actual: CallSignature, formal: CallSignature) {
             };
             var narrowParameter: CallArgument = narrowerRival->hasArguments;
             var wideParameter: CallArgument = formal->hasArguments;
-            `fragment`:firstConversion(narrowParameter, wideParameter) out true;
+            `fragment`:firstConversion(narrowerRival, narrowParameter, wideParameter) out true;
             var wideType: Type = wideParameter->hasType;
             conclude: error [
                 id = "call_most_specific_preferred";
@@ -1325,13 +1339,13 @@ fragment checkMostSpecific(actual: CallSignature, formal: CallSignature) {
                 body -> {
                     var widerArg: CallArgument = actual->hasArguments;
                     var widerParam: CallArgument = widerRival->hasArguments;
-                    `fragment`:remainingArgumentsFit(widerArg, widerParam) { true -> out; false -> { conclude: false; } };
+                    `fragment`:remainingArgumentsFit(actual, widerArg, widerParam) { true -> out; false -> { conclude: false; } };
                     var chosenNarrow: CallArgument = formal->hasArguments;
                     var widerWide: CallArgument = widerRival->hasArguments;
-                    `fragment`:remainingArgumentsFit(chosenNarrow, widerWide) { true -> out; false -> { conclude: false; } };
+                    `fragment`:remainingArgumentsFit(formal, chosenNarrow, widerWide) { true -> out; false -> { conclude: false; } };
                     var widerNarrow: CallArgument = widerRival->hasArguments;
                     var chosenWide: CallArgument = formal->hasArguments;
-                    `fragment`:remainingArgumentsFit(widerNarrow, chosenWide) { true -> { conclude: false; } false -> { conclude: true; } };
+                    `fragment`:remainingArgumentsFit(widerRival, widerNarrow, chosenWide) { true -> { conclude: false; } false -> { conclude: true; } };
                 }
                 true -> { conclude: correct [skill = "overload_exact_match_preferred";]; }
                 false, null -> { conclude: correct; }
@@ -1481,6 +1495,30 @@ fragment checkProcedureBinding() {
                                 out true else { conclude: correct; };
                             var suppliedType: Type = suppliedArgument->hasType;
                             var requiredType: Type = requiredArgument->hasType;
+                            ask (bindingAllowed(callSignature, suppliedArgument, requiredArgument)) out true else {
+                                ask (suppliedArgument.isConst) out false else {
+                                    conclude: error [
+                                        id = "call_reference_const";
+                                        skill = "overload_matches_arguments";
+                                        RU.explanation = "Параметр выбранного определения ${selectedSignature.name} принимает изменяемый объект по ссылке. Из-за const объект доступен через этот аргумент только для чтения.";
+                                        EN.explanation = "The selected definition of ${selectedSignature.name} takes a mutable object by reference. The const qualifier allows only read-only access through this argument.";
+                                    ];
+                                };
+                                ask (suppliedArgument.value_category == ValueCategory:lvalue) out true else {
+                                    conclude: error [
+                                        id = "call_reference_value";
+                                        skill = "overload_matches_arguments";
+                                        RU.explanation = "Параметр выбранного определения ${selectedSignature.name} принимает изменяемый объект по ссылке. В вызове передано временное значение.";
+                                        EN.explanation = "The selected definition of ${selectedSignature.name} takes a mutable object by reference. The call passes a temporary value.";
+                                    ];
+                                };
+                                conclude: error [
+                                    id = "call_reference_type";
+                                    skill = "overload_matches_arguments";
+                                    RU.explanation = "В выбранном определении ${selectedSignature.name} ссылка требует объект типа ${requiredType.name} или его потомка. Объект типа ${suppliedType.name} этому условию не соответствует.";
+                                    EN.explanation = "In the selected definition of ${selectedSignature.name}, the reference requires an object of type ${requiredType.name} or a derived type. The supplied object of type ${suppliedType.name} does not meet this condition.";
+                                ];
+                            };
                             ask (suppliedType == requiredType or suppliedType=>implicitlyCastsTo(requiredType)) out true else {
                                 conclude: error [
                                     id = "call_argument_type_matches";

@@ -347,6 +347,8 @@ class Type : ASTEntity {
 
 class CallArgument {
 	obj prop isDefault : bool ;
+	obj prop isConst : bool ;
+	obj prop passedByExplicitReference : bool ;
 	obj prop value_category: ValueCategory ;
 
 	rel hasType(Type) : {* -> 1};

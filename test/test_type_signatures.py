@@ -96,11 +96,15 @@ def test_void_none_and_qualified_primitive_pointer_types(tmp_path: Path) -> None
     assert signature.return_type.domain_id == "type_void"
     assert [argument.type for argument in signature.arguments] == [
         cpp.types["int*"],
-        cpp.types["const int&"],
+        cpp.types["int"],
     ]
     assert cpp.types["int"].domain_id == "type_int"
     assert cpp.types["const int"].domain_id is None
+    assert signature.arguments[1].is_const
+    assert signature.arguments[1].passed_by_explicit_reference
     _, loqi = registry_to_loqi(cpp)
+    assert "isConst = true" in loqi
+    assert "passedByExplicitReference = true" in loqi
     assert "hasReturnType(type_void)" in loqi
     assert "obj type_int :" not in loqi
     situation = tmp_path / "cpp.loqi"
@@ -116,6 +120,32 @@ def test_void_none_and_qualified_primitive_pointer_types(tmp_path: Path) -> None
     assert signature.arguments[0].type is None
     assert signature.return_type.domain_id == "type_none"
     assert not signature.return_type.is_primitive
+
+
+def test_cpp_parameters_keep_pointee_const_separate_from_pointer_const(tmp_path: Path) -> None:
+    registry = code_snippet_to_registry(
+        "struct A {}; void f(const A* a, A* const b, A*& c, const A*& d, "
+        "A* const& e, const A* const& g, const int& n) {}",
+        language="c++",
+        mode="full",
+    )
+    [formal] = registry.call_signatures.values()
+    assert [
+        (a.type.name, a.is_const, a.passed_by_explicit_reference)
+        for a in formal.arguments if a.type
+    ] == [
+        ("const A*", False, False),
+        ("A*", True, False),
+        ("A*", False, True),
+        ("const A*", False, True),
+        ("A*", True, True),
+        ("const A*", True, True),
+        ("int", True, True),
+    ]
+    _, loqi = registry_to_loqi(registry)
+    situation = tmp_path / "pointers.loqi"
+    situation.write_text(loqi, encoding="utf-8")
+    assert validate_domain_loqi(situation, "domain", tag="cpp")
 
 
 def test_java_boxed_types_reference_wrapper_tag_objects() -> None:
@@ -246,7 +276,7 @@ def test_cpp_type_kinds_defaults_and_abstract_overrides() -> None:
     assert [a.type for a in make.arguments] == [
         registry.types["A"],
         registry.types["A*"],
-        registry.types["const A&"],
+        registry.types["A"],
         registry.types["int"],
     ]
     override = next(
@@ -324,6 +354,8 @@ def test_oop_objects_serialize_all_fields_and_argument_chain(tmp_path: Path) -> 
         "totalArgCount = 2",
         "belongsToProcedureBody(",
         "isDefault = false",
+        "isConst = false",
+        "passedByExplicitReference = false",
     ):
         assert text in loqi
     first, second = (serializer.object_name(a) for a in signature.arguments)

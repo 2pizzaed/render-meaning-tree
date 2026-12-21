@@ -712,6 +712,50 @@ def test_main_checks_override_by_object_class(
     assert explained is not None and explained in str(feedback["localizedExplanations"])
 
 
+@pytest.mark.parametrize(
+    ("statement", "by_reference", "diagnostic", "ru", "en"),
+    [
+        ("int x = 1; f(0, x);", True, None, "", ""),
+        ("f(0, 1);", False, None, "", ""),
+        ("const int x = 1; f(0, x);", True, "call_reference_const", "только для чтения", "read-only"),
+        ("f(0, 1);", True, "call_reference_value", "временное значение", "temporary value"),
+        ("short x = 1; f(0, x);", True, "call_reference_type", "типа short", "type short"),
+    ],
+)
+def test_main_checks_mutable_reference(
+    tmp_path: Path, statement: str, by_reference: bool, diagnostic: str | None, ru: str, en: str
+) -> None:
+    registry = code_snippet_to_registry(
+        "int f(int n, int& x) {return 1;} int f(int n, double x) {return 2;}\n" + statement,
+        language="c++",
+        mode="full",
+    )
+    [actual] = [s for s in registry.call_signatures.values() if s.call]
+    [chosen] = [
+        s
+        for s in registry.call_signatures.values()
+        if s.procedure_body and s.arguments[1].passed_by_explicit_reference == by_reference
+    ]
+    assert chosen.procedure_body is not None
+    [action] = chosen.procedure_body.action_by_role("func_body")
+    body = action.expands_to()
+    assert body is not None
+    _advance_to_call(tmp_path, registry, actual)
+    output = check_graph_stepwise_reasoning(
+        tmp_path, registry, [TraceStep(body.begin_action())], model_dir="domain", json_trace=True
+    )
+    assert not output.result.exceptions
+    assert output.result.result is (diagnostic is None)
+    if diagnostic:
+        assert diagnostic in str(output.result.trace)
+        feedback = serialize_reasoning_result(output.result, "c++")
+        texts = feedback["localizedExplanations"]
+        assert isinstance(texts, dict)
+        assert ru in str(texts["RU"]) and en in str(texts["EN"])
+        assert "${" not in str(texts)
+        assert "overload_matches_arguments" in str(feedback["skills"])
+
+
 def test_main_checks_later_argument_types(tmp_path: Path) -> None:
     registry = code_snippet_to_registry(
         "class Main { static int f(int x, boolean y) {return x;} static int f(int x, int y) {return y;} public static void main(String[] args) {f(1, true);} }",

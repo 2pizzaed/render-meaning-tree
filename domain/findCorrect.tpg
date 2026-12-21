@@ -18,10 +18,20 @@ lambda signatureCandidate(actual: CallSignature, formal: CallSignature) =
     );
 
 // Цепочки сравниваются параллельно: соответствие аргументов не зависит от AST id.
-lambda argumentFits(actual: CallArgument, formal: CallArgument) =
-    not actual=>hasType() or not formal=>hasType() or
-    actual->hasType == formal->hasType or
-    actual->hasType=>implicitlyCastsTo(formal->hasType);
+// При сравнении параметров двух определений привязывать объект не требуется.
+lambda bindingAllowed(source: CallSignature, supplied: CallArgument, required: CallArgument) =
+    not required.passedByExplicitReference or required.isConst or not source=>belongsToCall() or (
+        supplied.value_category == ValueCategory:lvalue and not supplied.isConst and
+        supplied=>hasType() and required=>hasType() and (
+            supplied->hasType == required->hasType or supplied->hasType=>inheritedFrom(required->hasType)
+        )
+    );
+
+lambda argumentFits(source: CallSignature, supplied: CallArgument, required: CallArgument) =
+    bindingAllowed(source, supplied, required) and (
+        not supplied=>hasType() or not required=>hasType() or supplied->hasType == required->hasType or
+        supplied->hasType=>implicitlyCastsTo(required->hasType)
+    );
 
 // Класс объекта при этом выполнении вызова известен: значение акта receiver с типом.
 lambda knownObjectClass(R: TraceAct) =
@@ -30,8 +40,8 @@ lambda knownObjectClass(R: TraceAct) =
 // Копия из main.tpg: аргументы от supplied до последнего подходят к соответствующим
 // параметрам. С параметрами другого определения в роли supplied - они не шире required.
 // supplied и required - курсоры вызывающего: так фрагмент можно вызвать несколько раз в одной ветви.
-fragment remainingArgumentsFit(supplied: CallArgument, required: CallArgument) {
-    while (argumentFits(supplied, required) and supplied=>directlyBeforeOf() and required=>directlyBeforeOf()) {
+fragment remainingArgumentsFit(source: CallSignature, supplied: CallArgument, required: CallArgument) {
+    while (argumentFits(source, supplied, required) and supplied=>directlyBeforeOf() and required=>directlyBeforeOf()) {
         body -> {
             eval({
                 supplied = supplied->directlyBeforeOf;
@@ -41,20 +51,22 @@ fragment remainingArgumentsFit(supplied: CallArgument, required: CallArgument) {
         }
         null -> out;
     };
-    ask (argumentFits(supplied, required) and not supplied=>directlyBeforeOf()) out true else { conclude: false; };
+    ask (argumentFits(source, supplied, required) and not supplied=>directlyBeforeOf()) out true else { conclude: false; };
     conclude: true;
 }
 
-lambda argumentExact(actual: CallArgument, formal: CallArgument) =
-    not actual=>hasType() and not formal=>hasType() or
-    actual=>hasType() and formal=>hasType() and actual->hasType == formal->hasType;
+lambda argumentExact(source: CallSignature, actual: CallArgument, formal: CallArgument) =
+    bindingAllowed(source, actual, formal) and (
+        not actual=>hasType() and not formal=>hasType() or
+        actual=>hasType() and formal=>hasType() and actual->hasType == formal->hasType
+    );
 
 // Точное соответствие проверяется отдельно от допустимости преобразования.
 fragment exactArgumentsMatch(first: CallSignature, second: CallSignature) {
     ask (not first=>hasArguments()) out false else { conclude: true; };
     var firstExact: CallArgument = first->hasArguments;
     var secondExact: CallArgument = second->hasArguments;
-    while (argumentExact(firstExact, secondExact) and firstExact=>directlyBeforeOf() and secondExact=>directlyBeforeOf()) {
+    while (argumentExact(first, firstExact, secondExact) and firstExact=>directlyBeforeOf() and secondExact=>directlyBeforeOf()) {
         body -> {
             eval({
                 firstExact = firstExact->directlyBeforeOf;
@@ -64,7 +76,7 @@ fragment exactArgumentsMatch(first: CallSignature, second: CallSignature) {
         }
         null -> out;
     };
-    ask (argumentExact(firstExact, secondExact) and not firstExact=>directlyBeforeOf()) out true else { conclude: false; };
+    ask (argumentExact(first, firstExact, secondExact) and not firstExact=>directlyBeforeOf()) out true else { conclude: false; };
     conclude: true;
 }
 
@@ -156,7 +168,7 @@ fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct, rec
                 body -> {
                     var compatibleArg: CallArgument = actualSignature->hasArguments;
                     var compatibleParam: CallArgument = compatible->hasArguments;
-                    `fragment`:remainingArgumentsFit(compatibleArg, compatibleParam) {
+                    `fragment`:remainingArgumentsFit(actualSignature, compatibleArg, compatibleParam) {
                         true -> out;
                         false -> { conclude: null; }
                     };
@@ -166,13 +178,13 @@ fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct, rec
                         body -> {
                             var rivalArg: CallArgument = actualSignature->hasArguments;
                             var rivalParam: CallArgument = rival->hasArguments;
-                            `fragment`:remainingArgumentsFit(rivalArg, rivalParam) {
+                            `fragment`:remainingArgumentsFit(actualSignature, rivalArg, rivalParam) {
                                 true -> out;
                                 false -> { conclude: false; }
                             };
                             var narrowParam: CallArgument = compatible->hasArguments;
                             var wideParam: CallArgument = rival->hasArguments;
-                            `fragment`:remainingArgumentsFit(narrowParam, wideParam) {
+                            `fragment`:remainingArgumentsFit(compatible, narrowParam, wideParam) {
                                 true -> { conclude: false; }
                                 false -> { conclude: true; }
                             };

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.ast_managers import CodeManager
+from src.ast_managers import CodeManager, ast_type_name
 from src.generator.helpers.call_graph import (
     call_graph,
     enclosing_function,
@@ -35,6 +35,24 @@ def fragment_rejections(
             reasons.append(f"{_at(code, node['id'])}выбор метода зависит от класса объекта")
         elif node.get("qualifier") and node.get("resolved_declaration_id") is None:
             reasons.append(f"{_at(code, node['id'])}не удалось разрешить квалифицированный вызов")
+        elif (
+            code.language == "python"
+            and node["type"] == "method_call"
+            and node["id"] not in registry.call_signatures
+            and code.receiver_object_type(node) is None
+            and (declared := code.call_owner_type(node["id"])) is not None
+        ):
+            # Если метод есть только у потомка, вызов не получил локальной сигнатуры.
+            owner = registry.types.get(ast_type_name(declared))
+            name = code._scope_node_name(node.get("method_name"))
+            if owner and any(
+                s.name == name and s.owner and owner in s.owner.with_ancestors()[1:]
+                for s in registry.call_signatures.values()
+            ):
+                reasons.append(
+                    f"{_at(code, node['id'])}класс объекта в вызове {name} не виден по коду, "
+                    "а метод объявлен у потомка"
+                )
     for type_ in registry.types.values():
         if len(type_.parents) > 1:
             reasons.append(f"у типа {type_.name} несколько прямых предков, текущая модель допускает одного")
@@ -98,13 +116,15 @@ def fragment_rejections(
 
 def _reference_rejection(registry: SituationRegistry, call: CallSignature) -> str | None:
     """Отклонить вызов, если после нормализации нельзя надёжно выбрать перегрузку."""
-    owners = call.owner.with_ancestors() if call.owner else [None]
+    owners = call.declared_owner.with_ancestors() if call.declared_owner else [None]
+    hidden = registry.hidden_definitions(call)
     seen: dict[tuple[Type | None, ...], tuple[bool | None, ...]] = {}
     for formal in registry.call_signatures.values():
         if (
             formal.procedure_body is None
             or formal.name != call.name
             or formal.owner not in owners
+            or formal in hidden
             or not formal.required_arg_count <= call.total_arg_count <= formal.total_arg_count
         ):
             continue
@@ -176,31 +196,34 @@ def _overridden_declarations(code: CodeManager, definition: CallSignature) -> se
 
 
 def _overriding_class(registry: SituationRegistry, call: CallSignature) -> Type | None:
-    """Потомок типа получателя, переопределяющий виртуальный метод, видимый через этот тип.
+    """Потомок, в котором выбор метода изменится при другом классе объекта.
 
     Без класса объекта граф входит в метод объявленного типа, а выполниться может
     переопределение: тело зависит от выполнения, а не от кода.
     """
-    if call.owner is None:
+    if call.declared_owner is None:
         return None
     definitions = [
         s
         for s in registry.call_signatures.values()
         if s.procedure_body is not None and s.name == call.name and s.owner is not None
     ]
+    hidden = registry.hidden_definitions(call)
     visible = [
         s
         for s in definitions
         if s.dispatch is MethodDispatchKind.VIRTUAL
-        and s.owner in call.owner.with_ancestors()
+        and s not in hidden
+        and s.owner in call.declared_owner.with_ancestors()
     ]
     for definition in definitions:
         assert definition.owner is not None
         if (
-            definition.owner is not call.owner
-            and call.owner in definition.owner.with_ancestors()
+            definition.owner is not call.declared_owner
+            and call.declared_owner in definition.owner.with_ancestors()
             and any(
-                [a.type for a in definition.arguments]
+                registry.code.language == "python"
+                or [a.type for a in definition.arguments]
                 == [a.type for a in method.arguments]
                 for method in visible
             )

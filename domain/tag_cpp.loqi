@@ -6,6 +6,10 @@
 // https://eel.is/c++draft/conv.fpint
 // https://eel.is/c++draft/conv.bool
 
+obj TraceConfig : TraceConfigSpec {
+	method_lookup = MethodLookupKind:declared ;
+}
+
 obj type_bool : Type {
 	name = "bool" ;
 	kind = TypeKind:value ;

@@ -1090,40 +1090,55 @@ fragment checkLevel(C: ConcreteConstruct) {
 //    V — значение, которое студент выбрал вместе с A (вызов, из которого он возвращается);
 //        без выбора — NoValue.
 // ---------------------------------------------------------------------------
-// Определение доступно вызову: метод — в классе получателя или его предке,
-// функция без получателя — вне классов.
-lambda ownerReachable(actual: CallSignature, formal: CallSignature) =
-    not actual=>hasOwner() and not formal=>hasOwner() or
-    actual=>hasOwner() and formal=>hasOwner() and (
-        actual->hasOwner == formal->hasOwner or
-        actual->hasOwner=>inheritedFrom(formal->hasOwner)
-    );
-
-// Класс объекта при этом выполнении вызова известен: значение акта receiver с типом.
+// Класс объекта известен по значению получателя именно в этом выполнении.
 lambda knownObjectClass(R: TraceAct) =
     R->hasAction->derivedFrom.role == "receiver" and R=>hasValue() and R->hasValue=>hasType();
 
-// Класс, от которого ищется выполняемое тело: для виртуального метода selected - класс
-// объекта из акта получателя R, если он известен, иначе объявленный тип получателя.
-// Перегрузка выбирается по объявленному типу (signatureCandidate).
+lambda lookupByObject(R: TraceAct) =
+    knownObjectClass(R) and obj:TraceConfig.method_lookup == MethodLookupKind:runtime;
+
+// Для явного обращения к предку акт не задаёт класс объекта.
+// Если класс неизвестен, генератор исключает зависимые от него вызовы.
+lambda lookupClass(actual: CallSignature, R: TraceAct) =
+    lookupByObject(R) ? R->hasValue->hasType : actual->hasDeclaredOwner;
+
+lambda ownerReachable(actual: CallSignature, formal: CallSignature, R: TraceAct) =
+    (actual=>hasDeclaredOwner() or lookupByObject(R)) ?
+        formal=>hasOwner() and (
+            lookupClass(actual, R) == formal->hasOwner or
+            lookupClass(actual, R)=>inheritedFrom(formal->hasOwner)
+        ) : not formal=>hasOwner();
+
+// При виртуальном вызове тело выбранного метода может находиться в потомке.
 lambda receiverClass(actual: CallSignature, selected: CallSignature, R: TraceAct) =
     selected.dispatch == MethodDispatchKind:virtual and knownObjectClass(R) ?
-        R->hasValue->hasType : actual->hasOwner;
+        R->hasValue->hasType : lookupClass(actual, R);
 
-// Тело formal доступно от класса поиска (receiverClass) или от объявленного типа.
 lambda bodyOwnerReachable(actual: CallSignature, selected: CallSignature, R: TraceAct, formal: CallSignature) =
-    ownerReachable(actual, formal) or
-    actual=>hasOwner() and formal=>hasOwner() and (
-        receiverClass(actual, selected, R) == formal->hasOwner or
-        receiverClass(actual, selected, R)=>inheritedFrom(formal->hasOwner)
+    ownerReachable(actual, formal, R) or
+    selected.dispatch == MethodDispatchKind:virtual and knownObjectClass(R) and formal=>hasOwner() and (
+        R->hasValue->hasType == formal->hasOwner or
+        R->hasValue->hasType=>inheritedFrom(formal->hasOwner)
     );
 
-lambda signatureCandidate(actual: CallSignature, formal: CallSignature) =
+// Поиск по имени идёт до проверки аргументов, даже если скрывающий метод их не принимает.
+lambda hiddenFor(actual: CallSignature, formal: CallSignature, R: TraceAct) =
+    forAny CallSignature nearer { $nearer=>hides(formal) and ownerReachable(actual, $nearer, R) };
+
+lambda signatureCandidate(actual: CallSignature, formal: CallSignature, R: TraceAct) =
     formal=>belongsToProcedureBody() and
     actual.name == formal.name and
     actual.totalArgCount >= formal.requiredArgCount and
     actual.totalArgCount <= formal.totalArgCount and
-    ownerReachable(actual, formal);
+    ownerReachable(actual, formal, R) and not hiddenFor(actual, formal, R);
+
+// У нескольких скрывающих перегрузок один класс. Ищем его, а не произвольную перегрузку.
+lambda hidingClass(actual: CallSignature, R: TraceAct) = find Type cls {
+    forAny CallSignature method {
+        $method=>hasOwner($cls) and $method.name == actual.name and $method=>hides() and
+        ownerReachable(actual, $method, R) and not hiddenFor(actual, $method, R)
+    }
+};
 
 // Тип аргумента не доказывает различия, если он совпадает с типом параметра или неизвестен.
 lambda sameOrUnknownType(supplied: CallArgument, required: CallArgument) =
@@ -1174,7 +1189,7 @@ fragment exactArgumentsMatch(first: CallSignature, second: CallSignature) {
 // Здесь и в двух следующих проверках «возразить нечего» — correct, а не null:
 // null в agg and перекрыл бы ошибку соседней проверки.
 fragment checkOwnerPreference(actual: CallSignature, formal: CallSignature, R: TraceAct) {
-    ask (formal=>hasOwner() and actual=>hasOwner()) out true else { conclude: correct; };
+    ask (formal=>hasOwner() and (actual=>hasDeclaredOwner() or lookupByObject(R))) out true else { conclude: correct; };
     // Ошибка: метод с теми же параметрами переопределён в классе, ближе к классу поиска.
     cycle or (
         $overriding=>belongsToProcedureBody() and $overriding.name == actual.name and
@@ -1198,7 +1213,7 @@ fragment checkOwnerPreference(actual: CallSignature, formal: CallSignature, R: T
     };
     // Выбранное определение само переопределяет метод предка: выбор подтверждается.
     cycle or (
-        signatureCandidate(actual, $overridden) and $overridden=>hasOwner() and
+        signatureCandidate(actual, $overridden, R) and $overridden=>hasOwner() and
         formal->hasOwner=>inheritedFrom($overridden->hasOwner) and
         $overridden.totalArgCount == formal.totalArgCount
     ) with CallSignature overridden {
@@ -1289,8 +1304,8 @@ fragment moreSpecific(arg: CallArgument, preferred: CallArgument, other: CallArg
 }
 
 // Проверяем преимущество над каждым применимым соперником после исключения точного совпадения.
-fragment checkMostSpecific(actual: CallSignature, formal: CallSignature) {
-    cycle and ($rival != formal and signatureCandidate(actual, $rival)) with CallSignature rival {
+fragment checkMostSpecific(actual: CallSignature, formal: CallSignature, R: TraceAct) {
+    cycle and ($rival != formal and signatureCandidate(actual, $rival, R)) with CallSignature rival {
         body -> {
             var rivalArg: CallArgument = actual->hasArguments;
             var rivalParam: CallArgument = rival->hasArguments;
@@ -1327,14 +1342,14 @@ fragment checkMostSpecific(actual: CallSignature, formal: CallSignature) {
 }
 
 // Точное соответствие имеет приоритет над сравнением по наследованию.
-fragment checkExactPreference(actual: CallSignature, formal: CallSignature) {
+fragment checkExactPreference(actual: CallSignature, formal: CallSignature, R: TraceAct) {
     ask (actual=>hasArguments()) out true else { conclude: correct; };
     var chosenSupplied: CallArgument = actual->hasArguments;
     var chosenRequired: CallArgument = formal->hasArguments;
     `fragment`:firstConversion(actual, chosenSupplied, chosenRequired) {
         true -> {
             // Выбрано определение с приведением: ошибка, если есть определение с точным совпадением.
-            cycle or (signatureCandidate(actual, $exactAlternative) and $exactAlternative != formal) with CallSignature exactAlternative {
+            cycle or (signatureCandidate(actual, $exactAlternative, R) and $exactAlternative != formal) with CallSignature exactAlternative {
                 body -> { `fragment`:exactArgumentsMatch(actual, exactAlternative); }
                 true -> {
                     var originalType: Type = chosenSupplied->hasType;
@@ -1346,13 +1361,13 @@ fragment checkExactPreference(actual: CallSignature, formal: CallSignature) {
                         EN.explanation = "The argument has type ${originalType.name}, while the selected parameter has type ${convertedType.name}. That implicit conversion is allowed, but an available definition matches the argument types exactly and takes priority.";
                     ];
                 }
-                false, null -> { `fragment`:checkMostSpecific(actual, formal); }
+                false, null -> { `fragment`:checkMostSpecific(actual, formal, R); }
             };
         }
         false -> {
             // Выбрано точное определение: подтверждаем, только если другое подходило лишь через приведение.
             // Вывод с умением остаётся внутри цикла.
-            cycle or (signatureCandidate(actual, $alternative) and $alternative != formal) with CallSignature alternative {
+            cycle or (signatureCandidate(actual, $alternative, R) and $alternative != formal) with CallSignature alternative {
                 body -> {
                     var alternativeSupplied: CallArgument = actual->hasArguments;
                     var alternativeRequired: CallArgument = alternative->hasArguments;
@@ -1393,11 +1408,19 @@ fragment confirmDefinitionChoice(actual: CallSignature, formal: CallSignature, R
             }) out true else { conclude: correct; };
             conclude: correct [skill = "method_found_in_receiver_hierarchy";];
         };
+        hiding -> {
+            var firstClass: Type = hidingClass(actual, R) out true else { conclude: correct; };
+            conclude: correct [
+                skill = "nearer_definition_hides_farther";
+                RU.explanation = "При поиске метода ${actual.name} первым найден класс ${firstClass.name}, где объявлен этот метод. Одноимённые методы предков скрыты.";
+                EN.explanation = "Class ${firstClass.name} is the first class in the lookup order that declares ${actual.name}. Its declarations hide methods of the same name in ancestor classes.";
+            ];
+        };
         overload -> {
-            // Перегрузка есть, если не все доступные одноимённые определения имеют те же параметры.
             cycle and (
                 $sameName != formal and $sameName=>belongsToProcedureBody() and
-                $sameName.name == actual.name and ownerReachable(actual, $sameName)
+                $sameName.name == actual.name and ownerReachable(actual, $sameName, R) and
+                not hiddenFor(actual, $sameName, R)
             ) with CallSignature sameName {
                 body -> {
                     ask (sameName.totalArgCount == formal.totalArgCount) out true else { conclude: false; };
@@ -1435,24 +1458,34 @@ fragment checkProcedureBinding() {
     // Определение с другим именем — не выбор между определениями этого вызова:
     // вход в него объясняют общие проверки (тело выполняется только при своём вызове).
     ask (callSignature.name == selectedSignature.name) out true else { conclude: null; };
+    ask (hiddenFor(callSignature, selectedSignature, receiverAct)) out false else {
+        var hiddenClass: Type = selectedSignature->hasOwner;
+        var earlierClass: Type = hidingClass(callSignature, receiverAct);
+        conclude: error [
+            id = "call_hidden_method";
+            skill = "nearer_definition_hides_farther";
+            RU.explanation = "Метод ${callSignature.name} класса ${hiddenClass.name} скрыт. При поиске по имени раньше встречается класс ${earlierClass.name}, где уже объявлен метод ${callSignature.name}. Параметры скрытого метода не сравниваются с аргументами.";
+            EN.explanation = "The method ${callSignature.name} in class ${hiddenClass.name} is hidden. Name lookup reaches class ${earlierClass.name} first, and that class already declares ${callSignature.name}. The hidden method's parameters are not checked against the arguments.";
+        ];
+    };
     agg and {
         owner -> {
             ask (bodyOwnerReachable(callSignature, selectedSignature, receiverAct, selectedSignature)) out true else {
-                ask (callSignature=>hasOwner() and selectedSignature=>hasOwner()) {
+                ask ((callSignature=>hasDeclaredOwner() or lookupByObject(receiverAct)) and selectedSignature=>hasOwner()) {
                     true -> {
-                        var lookupClass: Type = receiverClass(callSignature, selectedSignature, receiverAct);
+                        var receiverType: Type = receiverClass(callSignature, selectedSignature, receiverAct);
                         var selectedClass: Type = selectedSignature->hasOwner;
                         conclude: error [
                             id = "call_owner_matches";
                             skill = "method_found_in_receiver_hierarchy";
-                            RU.explanation = "Метод ${callSignature.name} вызывается для объекта типа ${lookupClass.name}, поэтому его определение ищется в классе ${lookupClass.name} и его родительских классах. Класс ${selectedClass.name} к ним не относится.";
-                            EN.explanation = "The method ${callSignature.name} is called on an object of type ${lookupClass.name}, so its definition is looked up in class ${lookupClass.name} and its parent classes. Class ${selectedClass.name} is not one of them.";
+                            RU.explanation = "Метод ${callSignature.name} вызывается для объекта типа ${receiverType.name}, поэтому его определение ищется в классе ${receiverType.name} и его родительских классах. Класс ${selectedClass.name} к ним не относится.";
+                            EN.explanation = "The method ${callSignature.name} is called on an object of type ${receiverType.name}, so its definition is looked up in class ${receiverType.name} and its parent classes. Class ${selectedClass.name} is not one of them.";
                         ];
                     }
                     false -> {
-                        ask (callSignature=>hasOwner()) {
+                        ask ((callSignature=>hasDeclaredOwner() or lookupByObject(receiverAct))) {
                             true -> {
-                                var objectClass: Type = callSignature->hasOwner;
+                                var objectClass: Type = lookupClass(callSignature, receiverAct);
                                 conclude: error [
                                     id = "call_owner_matches";
                                     skill = "method_found_in_receiver_hierarchy";
@@ -1575,7 +1608,7 @@ fragment checkProcedureBinding() {
             agg and {
                 overriding -> { `fragment`:checkOwnerPreference(callSignature, selectedSignature, receiverAct); };
                 choice -> { `fragment`:confirmDefinitionChoice(callSignature, selectedSignature, receiverAct); };
-                exact -> { `fragment`:checkExactPreference(callSignature, selectedSignature); };
+                exact -> { `fragment`:checkExactPreference(callSignature, selectedSignature, receiverAct); };
                 true, null -> { conclude: null; }
                 false -> { conclude: error; }
             };

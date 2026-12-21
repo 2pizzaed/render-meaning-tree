@@ -81,6 +81,23 @@ enum TypeKind {
 	EN.localizedName = "type memory representation" ;
 ]
 
+enum MethodLookupKind {
+	declared [
+		RU.localizedName = "поиск по объявленному типу" ;
+		RU.localizedNameCases = "поиск|поиска|поиску|поиск|поиском|поиске" ;
+		EN.localizedName = "lookup by declared type" ;
+	],
+	runtime [
+		RU.localizedName = "поиск по классу объекта" ;
+		RU.localizedNameCases = "поиск|поиска|поиску|поиск|поиском|поиске" ;
+		EN.localizedName = "lookup by object class" ;
+	],
+} [
+	RU.localizedName = "способ поиска метода" ;
+	RU.localizedNameCases = "способ|способа|способу|способ|способом|способе" ;
+	EN.localizedName = "method lookup kind" ;
+]
+
 enum MethodDispatchKind {
 	unknown [
 		RU.localizedName = "неизвестный способ диспетчеризации" ;
@@ -374,7 +391,9 @@ class CallSignature {
 	obj prop requiredArgCount: int ;
 	obj prop totalArgCount: int ; // на случай аргументов по умолчанию
 
-	rel hasOwner(Type): {* -> 1} ; // может не принадлежать типу, тогда - функция, иначе - метод
+	rel hasOwner(Type): {* -> 1} ; // класс объявления метода
+	rel hasDeclaredOwner(Type): {* -> 1} ; // объявленный тип получателя в месте вызова
+	rel hides(CallSignature) ;
 
 	rel hasReturnType(Type) : {* -> 1} ;
 	rel hasArguments(CallArgument): {* -> 1} ; // начало связного списка
@@ -473,6 +492,7 @@ class TraceState {
 ]
 
 class TraceConfigSpec {
+	obj prop method_lookup: MethodLookupKind ;
 	obj prop stop_on_opaque: bool ; // остановить поиск следующего действия перед первым непрозрачным действием (т.е. пройти только прозрачные действия)
 	obj prop skip_steps_after: int ; // > 0: после M-го шага студента (непрозрачного действия, корневой акт не считается) тренажёр сам выполняет оставшиеся шаги
 } [

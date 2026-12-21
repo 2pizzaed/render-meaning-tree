@@ -49,6 +49,7 @@ SKILLS: dict[str, int] = {
     "overriding_method_executed": bit(15),
     "overload_matches_arguments": bit(16),
     "overload_exact_match_preferred": bit(17),
+    "nearer_definition_hides_farther": bit(18),
 }
 # Проверка значения вызова, выбранного в dropdown кнопки step-out.
 CALL_VALUE_SKILL = "call_return_matches_activation"
@@ -72,6 +73,7 @@ ERRORNEOUS_SKILLS: set[str] = {
     "overriding_method_executed",
     "overload_matches_arguments",
     "overload_exact_match_preferred",
+    "nearer_definition_hides_farther",
 }
 
 
@@ -371,9 +373,10 @@ def call_bindings(
 
 def _owner_reachable(actual: CallSignature, formal: CallSignature) -> bool:
     """Mirror of TPG ``ownerReachable``: receiver class or ancestor, or both without class."""
-    if actual.owner is None or formal.owner is None:
-        return actual.owner is None and formal.owner is None
-    return formal.owner in actual.owner.with_ancestors()
+    owner = actual.lookup_owner
+    if owner is None or formal.owner is None:
+        return owner is formal.owner
+    return formal.owner in owner.with_ancestors()
 
 
 def _same_parameter_types(first: CallSignature, second: CallSignature) -> bool:
@@ -383,13 +386,17 @@ def _same_parameter_types(first: CallSignature, second: CallSignature) -> bool:
 
 
 def _other_definitions(
-    registry: SituationRegistry, formal: CallSignature
+    registry: SituationRegistry, actual: CallSignature, formal: CallSignature
 ) -> Iterator[CallSignature]:
-    """Definitions with the same name as the bound one, except the bound one itself."""
+    """Other definitions of the same name after name hiding at this call."""
+    hidden = registry.hidden_definitions(actual)
     return (
         other
         for other in registry.call_signatures.values()
-        if other is not formal and other.procedure_body is not None and other.name == formal.name
+        if other is not formal
+        and other.procedure_body is not None
+        and other.name == formal.name
+        and other not in hidden
     )
 
 
@@ -400,7 +407,17 @@ def has_method_found_in_receiver_hierarchy(
     return any(
         not _owner_reachable(actual, other)
         for registry, actual, formal in call_bindings(ast, trace)
-        for other in _other_definitions(registry, formal)
+        for other in _other_definitions(registry, actual, formal)
+    )
+
+
+def has_nearer_definition_hides_farther(
+    ast: ASTNodeManager, trace: Sequence[TraceAct]
+) -> bool:
+    """Name lookup excluded at least one ancestor method before overload resolution."""
+    return any(
+        registry.hidden_definitions(actual)
+        for registry, actual, _ in call_bindings(ast, trace)
     )
 
 
@@ -413,8 +430,8 @@ def has_overriding_method_executed(
         and other.owner is not None
         and other.owner in formal.owner.with_ancestors()
         and _same_parameter_types(formal, other)
-        for registry, _, formal in call_bindings(ast, trace)
-        for other in _other_definitions(registry, formal)
+        for registry, actual, formal in call_bindings(ast, trace)
+        for other in _other_definitions(registry, actual, formal)
     )
 
 
@@ -425,7 +442,7 @@ def has_overload_matches_arguments(
     return any(
         _owner_reachable(actual, other) and not _same_parameter_types(formal, other)
         for registry, actual, formal in call_bindings(ast, trace)
-        for other in _other_definitions(registry, formal)
+        for other in _other_definitions(registry, actual, formal)
     )
 
 
@@ -452,7 +469,7 @@ def has_overload_exact_match_preferred(
     for registry, actual, formal in call_bindings(ast, trace):
         if not actual.arguments:
             continue
-        for other in _other_definitions(registry, formal):
+        for other in _other_definitions(registry, actual, formal):
             if not _owner_reachable(actual, other) or _same_parameter_types(formal, other):
                 continue
             if not other.required_arg_count <= actual.total_arg_count <= other.total_arg_count:
@@ -494,6 +511,7 @@ SKILL_PREDICATES: dict[str, TracePredicate] = {
     "overriding_method_executed": has_overriding_method_executed,
     "overload_matches_arguments": has_overload_matches_arguments,
     "overload_exact_match_preferred": has_overload_exact_match_preferred,
+    "nearer_definition_hides_farther": has_nearer_definition_hides_farther,
 }
 
 

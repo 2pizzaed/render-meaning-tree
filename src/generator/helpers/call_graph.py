@@ -30,10 +30,12 @@ def call_graph(registry: SituationRegistry) -> list[CallSite]:
     for actual in signatures:
         if actual.call is None:
             continue
-        owners = actual.owner.with_ancestors() if actual.owner is not None else [None]
+        owner = actual.lookup_owner
+        owners = owner.with_ancestors() if owner is not None else [None]
+        hidden = registry.hidden_definitions(actual)
         for formal in signatures:
             body = formal.procedure_body
-            if body is None or formal.name != actual.name or formal.owner not in owners:
+            if body is None or formal.name != actual.name or formal.owner not in owners or formal in hidden:
                 continue
             callee = body
             if is_function_construct(registry.code.ast, callee):

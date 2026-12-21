@@ -26,8 +26,6 @@ type Outcome = list[str] | str
 # findCorrect не выбрал определение, генератор отклоняет фрагмент без понятной причины.
 NO_DEFINITION = "AmbiguousOrMissingProcedure"
 OBJECT_CLASS_UNKNOWN = "класс объекта в вызове f не виден по коду"
-# Тренажёр выбрал не то определение, что Meaning Tree.
-OTHER_THAN_MT = "а программа выбирает"
 
 
 def _java(classes: str, body: str, statics: str = "") -> str:
@@ -37,6 +35,10 @@ def _java(classes: str, body: str, statics: str = "") -> str:
 _JAVA_OVERRIDE = "class A { int f() {return 1;} } class B extends A { int f() {return 2;} }"
 _CPP_VIRTUAL = "struct A { virtual int f() {return 1;} }; struct B : A { int f() override {return 2;} };\n"
 _PYTHON_OVERRIDE = "class A:\n def f(self):\n  return 1\nclass B(A):\n def f(self):\n  return 2\n"
+
+_PYTHON_HIDING = (
+    "class A:\n def f(self, x):\n  return 1\nclass B(A):\n def f(self, x, y=0):\n  return 2\n"
+)
 
 
 def _case(
@@ -418,7 +420,20 @@ SITUATIONS = [
         "struct A { int f(double x) {return 1;} }; struct B : A { int f(int x) {return 2;} };\n"
         "B* b = new B(); int r = b->f(1.5);",
         ["B.f(int)"],
-        OTHER_THAN_MT,
+    ),
+    _case(
+        "name_hiding_base_receiver-cpp",
+        "c++",
+        "struct A { int f(double x) {return 1;} }; struct B : A { int f(int x) {return 2;} };\n"
+        "A* a = new B(); int r = a->f(1.5);",
+        ["A.f(double)"],
+    ),
+    _case(
+        "name_hiding_qualified-cpp",
+        "c++",
+        "struct A { int f(double x) {return 1;} }; struct B : A { int f(int x) {return 2;} };\n"
+        "B b; int r = b.A::f(1.5);",
+        ["A.f(double)"],
     ),
     # Функция без получателя в методе
     _case(
@@ -447,14 +462,66 @@ SITUATIONS = [
         "class B : public A { public: int f() override {return 2;} };\nA* a = new B(); int r = a->f();",
         ["B.f()"],
     ),
-    # До учёта сокрытия по имени переданный x подходит обоим, а y не передан.
+    # В Python поиск по имени не зависит от числа параметров.
     _case(
         "override_other_arg_count-python",
         "python",
-        "class A:\n def f(self, x):\n  return 1\nclass B(A):\n def f(self, x, y=0):\n  return 2\n"
-        "b = B()\nr = b.f(1)\n",
+        _PYTHON_HIDING + "b = B()\nr = b.f(1)\n",
         ["B.f(_, _)"],
+    ),
+    _case(
+        "name_hiding_wrong_arity-python",
+        "python",
+        "class A:\n def f(self, x):\n  return 1\nclass B(A):\n def f(self, x, y):\n  return 2\n"
+        "a: A = B()\nr = a.f(1)\n",
+        [],
         NO_DEFINITION,
+    ),
+    _case(
+        "override_other_arg_count_base_receiver-python",
+        "python",
+        _PYTHON_HIDING + "a: A = B()\nr = a.f(1)\n",
+        ["B.f(_, _)"],
+    ),
+    _case(
+        "name_hiding_two_arguments-python",
+        "python",
+        _PYTHON_HIDING + "a: A = B()\nr = a.f(1, 2)\n",
+        ["B.f(_, _)"],
+    ),
+    _case(
+        "name_hiding_inherited-python",
+        "python",
+        _PYTHON_HIDING + "class C(B):\n pass\na: A = C()\nr = a.f(1)\n",
+        ["B.f(_, _)"],
+    ),
+    _case(
+        "method_only_on_runtime_class-python",
+        "python",
+        "class A:\n pass\nclass B(A):\n def f(self):\n  return 2\na: A = B()\nr = a.f()\n",
+        ["B.f()"],
+    ),
+    _case(
+        "method_only_on_unknown_subclass-python",
+        "python",
+        "class A:\n pass\nclass B(A):\n def f(self):\n  return 2\n"
+        "def run(a: A):\n return a.f()\nr = run(B())\n",
+        ["run(_)", "B.f()"],
+        OBJECT_CLASS_UNKNOWN,
+    ),
+    _case(
+        "name_hiding_unknown_parameter-python",
+        "python",
+        _PYTHON_HIDING + "def run(a: A):\n return a.f(1)\nr = run(B())\n",
+        ["run(_)", "B.f(_, _)"],
+        OBJECT_CLASS_UNKNOWN,
+    ),
+    _case(
+        "name_hiding_reassigned-python",
+        "python",
+        _PYTHON_HIDING + "a: A = A()\na = B()\nr = a.f(1)\n",
+        ["B.f(_, _)"],
+        OBJECT_CLASS_UNKNOWN,
     ),
     _case(
         "override_other_annotations-python",

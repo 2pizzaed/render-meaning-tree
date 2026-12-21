@@ -301,7 +301,7 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
             for declaration in definitions
         ):
             return False
-        receiver = self.code.call_owner_type(call_id)
+        receiver = self.code.method_lookup_type(call)
         owners = self.code.type_ancestor_names(receiver) if receiver is not None else set()
         for declaration in definitions:
             if self.code.procedure_name(declaration) != name:

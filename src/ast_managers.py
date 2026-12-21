@@ -517,7 +517,7 @@ class CodeManager:
         if call.get("resolution_issue") or call.get("qualifier"):
             return None
         callee = call.get("method_name") or call.get("function")
-        owner = self.call_owner_type(call_id)
+        owner = self.method_lookup_type(call)
         name = self._scope_node_name(
             callee.get("member")
             if owner is not None
@@ -704,6 +704,36 @@ class CodeManager:
                         names.add(parent_name)
                         pending.append(parent_name)
         return names
+
+    def receiver_object_type(self, call: Node) -> Node | None:
+        """Тип объекта, одинаковый при всех выполнениях вызова, если он известен."""
+        receiver = call.get("receiver")
+        while isinstance(receiver, dict) and receiver.get("type") == "parenthesized_expression":
+            receiver = receiver.get("expression")
+        if call.get("qualifier") or not isinstance(receiver, dict):
+            return None
+        if receiver.get("type") == "object_new_expression":
+            target = receiver.get("target_type")
+            return cast(Node, target) if isinstance(target, dict) else None
+        receiver_id = receiver.get("id")
+        if receiver.get("type") != "identifier" or not isinstance(receiver_id, int):
+            return None
+        declarator = self.variable_declarator(receiver_id)
+        if declarator and declarator.get("is_effectively_constant"):
+            real_type = declarator.get("real_type")
+            if isinstance(real_type, dict):
+                return cast(Node, real_type)
+        if self.language == "c++":
+            declared = self.expression_type_node(receiver_id)
+            if declared and declared["type"] not in {"pointer_type", "reference_type"}:
+                return declared
+        return None
+
+    def method_lookup_type(self, call: Node) -> Node | None:
+        """Начало поиска локального метода до построения сигнатур и трассы."""
+        if self.language == "python" and (actual := self.receiver_object_type(call)):
+            return actual
+        return self.call_owner_type(call["id"])
 
     def call_owner_type(self, call_id: int) -> Node | None:
         """Получить статический тип явного либо неявного получателя вызова."""

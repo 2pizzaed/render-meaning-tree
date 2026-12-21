@@ -252,6 +252,17 @@ class _TypeSignatureBuilder:
             )
         for declaration in self.procedures:
             self._signature(declaration)
+        if self.code.language in {"c++", "python"}:
+            # Поиск по имени предшествует проверке числа и типов аргументов.
+            definitions = self.registry.call_signatures.values()
+            for method in definitions:
+                if method.owner is None or not method.owner.parents:
+                    continue
+                ancestors = method.owner.with_ancestors()[1:]
+                method.hides = [
+                    other for other in definitions
+                    if other.name == method.name and other.owner in ancestors
+                ]
         procedure_names = {s.name for s in self.registry.call_signatures.values()}
         for construct in self.registry.constructs.values():
             node = construct.ast_node
@@ -289,11 +300,9 @@ class _TypeSignatureBuilder:
                 ast_id=node["id"],
                 name=name,
                 arguments=arguments,
-                owner=owner,
+                declared_owner=owner,
                 call=construct,
-                object_class=(
-                    None if node.get("qualifier") else self._object_class(_node(node.get("receiver")))
-                ),
+                object_class=self._type(_class_node(self.code.receiver_object_type(node))),
             )
         if self.code.language == "c++":
             self._normalize_cpp_arguments()
@@ -479,34 +488,6 @@ class _TypeSignatureBuilder:
             procedure_body=procedure_body,
         )
         self.registry.call_signatures[signature.ast_id] = signature
-
-    def _object_class(self, receiver: Node | None) -> Type | None:
-        """Класс объекта-получателя, если он одинаков при любом выполнении вызова.
-
-        Виден по коду: создание объекта (`new B().f()`), переменная, которой после
-        инициализации ничего не присваивается (`real_type` MT), и объект-значение C++,
-        класс которого всегда равен объявленному.
-        """
-        while receiver is not None and receiver["type"] == "parenthesized_expression":
-            receiver = _node(receiver.get("expression"))
-        if receiver is None:
-            return None
-        if receiver["type"] == "object_new_expression":
-            return self._type(_class_node(_node(receiver.get("target_type"))))
-        if receiver["type"] != "identifier":
-            return None
-        declarator = self.code.variable_declarator(receiver["id"])
-        if declarator is not None and declarator.get("is_effectively_constant"):
-            object_class = self._type(_class_node(_node(declarator.get("real_type"))))
-            if object_class is not None:
-                return object_class
-        declared = self.code.expression_type_node(receiver["id"])
-        if self.code.language == "c++" and declared is not None and declared["type"] not in {
-            "pointer_type",
-            "reference_type",
-        }:
-            return self._type(declared)
-        return None
 
     def _expression_type(self, node: Node | None) -> Type | None:
         """Найти тип аргумента по AST и объявлениям, не подменяя его типом параметра."""

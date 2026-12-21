@@ -318,6 +318,40 @@ class B(A):
     assert method.arguments[0].type is nested.types["Outer.A"]
 
 
+@pytest.mark.parametrize(
+    ("language", "code", "hidden_owners"),
+    [
+        (
+            "c++",
+            (
+                "struct A { int f(int x) {return 1;} int f(double x) {return 2;} }; "
+                "struct B : A { int g() {return 3;} }; struct C : B { int f() {return 4;} };"
+            ),
+            ["A", "A"],
+        ),
+        (
+            "python",
+            "class A:\n def f(self, x):\n  return 1\nclass C(A):\n def f(self):\n  return 2\n",
+            ["A"],
+        ),
+        (
+            "java",
+            "class A { int f(int x) {return 1;} } class C extends A { int f() {return 2;} }",
+            [],
+        ),
+    ],
+)
+def test_method_name_hiding_before_argument_checks(
+    language: str, code: str, hidden_owners: list[str]
+) -> None:
+    registry = code_snippet_to_registry(code, language=language, mode="full")
+    [method] = [s for s in registry.call_signatures.values() if s.owner is registry.types["C"]]
+    assert [s.owner for s in method.hides] == [registry.types[name] for name in hidden_owners]
+    assert all(s.name == method.name for s in method.hides)
+    _, loqi = registry_to_loqi(registry)
+    assert loqi.count("hides(") == len(hidden_owners)
+
+
 def test_registry_clone_preserves_signature_links_and_export() -> None:
     registry = code_snippet_to_registry(
         "class A {}; A f(A x) { return x; }", language="c++", mode="full"

@@ -4,18 +4,35 @@ lambda callSignatureOf(call: ConcreteConstruct) = find CallSignature actual {
     $actual=>belongsToCall(call)
 };
 
-lambda signatureCandidate(actual: CallSignature, formal: CallSignature) =
+// Класс объекта известен по значению получателя именно в этом выполнении.
+lambda knownObjectClass(R: TraceAct) =
+    R->hasAction->derivedFrom.role == "receiver" and R=>hasValue() and R->hasValue=>hasType();
+
+lambda lookupByObject(R: TraceAct) =
+    knownObjectClass(R) and obj:TraceConfig.method_lookup == MethodLookupKind:runtime;
+
+// Для явного обращения к предку акт не задаёт класс объекта.
+// Если класс неизвестен, генератор исключает зависимые от него вызовы.
+lambda lookupClass(actual: CallSignature, R: TraceAct) =
+    lookupByObject(R) ? R->hasValue->hasType : actual->hasDeclaredOwner;
+
+lambda ownerReachable(actual: CallSignature, formal: CallSignature, R: TraceAct) =
+    (actual=>hasDeclaredOwner() or lookupByObject(R)) ?
+        formal=>hasOwner() and (
+            lookupClass(actual, R) == formal->hasOwner or
+            lookupClass(actual, R)=>inheritedFrom(formal->hasOwner)
+        ) : not formal=>hasOwner();
+
+// Поиск по имени идёт до проверки аргументов, даже если скрывающий метод их не принимает.
+lambda hiddenFor(actual: CallSignature, formal: CallSignature, R: TraceAct) =
+    forAny CallSignature nearer { $nearer=>hides(formal) and ownerReachable(actual, $nearer, R) };
+
+lambda signatureCandidate(actual: CallSignature, formal: CallSignature, R: TraceAct) =
     formal=>belongsToProcedureBody() and
     actual.name == formal.name and
     actual.totalArgCount >= formal.requiredArgCount and
     actual.totalArgCount <= formal.totalArgCount and
-    (
-        not actual=>hasOwner() and not formal=>hasOwner() or
-        actual=>hasOwner() and formal=>hasOwner() and (
-            actual->hasOwner == formal->hasOwner or
-            actual->hasOwner=>inheritedFrom(formal->hasOwner)
-        )
-    );
+    ownerReachable(actual, formal, R) and not hiddenFor(actual, formal, R);
 
 // Цепочки сравниваются параллельно: соответствие аргументов не зависит от AST id.
 // При сравнении параметров двух определений привязывать объект не требуется.
@@ -32,10 +49,6 @@ lambda argumentFits(source: CallSignature, supplied: CallArgument, required: Cal
         not supplied=>hasType() or not required=>hasType() or supplied->hasType == required->hasType or
         supplied->hasType=>implicitlyCastsTo(required->hasType)
     );
-
-// Класс объекта при этом выполнении вызова известен: значение акта receiver с типом.
-lambda knownObjectClass(R: TraceAct) =
-    R->hasAction->derivedFrom.role == "receiver" and R=>hasValue() and R->hasValue=>hasType();
 
 // Проверка применимости к аргументам вызова.
 fragment remainingArgumentsFit(source: CallSignature, supplied: CallArgument, required: CallArgument) {
@@ -115,10 +128,10 @@ fragment enterExecutedBody(formal: CallSignature, R: TraceAct, definition: Concr
 // в более близком классе. Это не задаёт приоритет между разными перегрузками.
 // Сравнивается весь список параметров, включая параметры со значениями по умолчанию:
 // при равном числе параметров точное соответствие проходит обе цепочки до конца.
-fragment findMoreSpecificOwner(actual: CallSignature, formal: CallSignature, preferred: CallSignature) {
+fragment findMoreSpecificOwner(actual: CallSignature, formal: CallSignature, preferred: CallSignature, R: TraceAct) {
     ask (formal=>hasOwner()) out true else { conclude: null; };
     cycle or (
-        signatureCandidate(actual, $specialized) and $specialized=>hasOwner() and
+        signatureCandidate(actual, $specialized, R) and $specialized=>hasOwner() and
         $specialized->hasOwner=>inheritedFrom(formal->hasOwner) and
         $specialized.totalArgCount == formal.totalArgCount
     ) with CallSignature specialized {
@@ -180,17 +193,16 @@ fragment moreSpecific(arg: CallArgument, preferred: CallArgument, other: CallArg
 
 // Сначала точное совпадение, затем приоритет по наследованию.
 // mutex требует единственного подходящего определения, а не первого в файле.
-// Перегрузка выбирается по объявленному типу получателя, тело виртуального метода -
-// по классу объекта (receiverAct - последний акт трассы перед входом в тело).
+// receiverAct — последний акт трассы перед входом в тело.
 fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct, receiverAct: TraceAct) {
     var actualSignature: CallSignature = callSignatureOf(call) out true else {
         conclude: error [exception = true; exceptionName = "MissingCallSignature";];
     };
     var boundSignature: CallSignature = actualSignature;
-    cycle mutex (signatureCandidate(actualSignature, $formal)) with CallSignature formal {
+    cycle mutex (signatureCandidate(actualSignature, $formal, receiverAct)) with CallSignature formal {
         body -> {
             var exactOwner: CallSignature = formal;
-            `fragment`:findMoreSpecificOwner(actualSignature, formal, exactOwner) out null;
+            `fragment`:findMoreSpecificOwner(actualSignature, formal, exactOwner, receiverAct) out null;
             ask (exactOwner == formal) out true else { conclude: null; };
             `fragment`:exactArgumentsMatch(actualSignature, formal) {
                 true -> { conclude: true with (boundSignature = formal); }
@@ -203,7 +215,7 @@ fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct, rec
         false, null -> {
             // Без точного совпадения выбираем единственное применимое определение
             // или то, которое предпочтительнее всех остальных по наследованию.
-            cycle mutex (signatureCandidate(actualSignature, $compatible)) with CallSignature compatible {
+            cycle mutex (signatureCandidate(actualSignature, $compatible, receiverAct)) with CallSignature compatible {
                 body -> {
                     var compatibleArg: CallArgument = actualSignature->hasArguments;
                     var compatibleParam: CallArgument = compatible->hasArguments;
@@ -212,7 +224,7 @@ fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct, rec
                         false -> { conclude: null; }
                     };
                     // Исключаем кандидата, если он уступает сопернику или несравним с ним.
-                    cycle or (signatureCandidate(actualSignature, $rival) and $rival != compatible) with CallSignature rival {
+                    cycle or (signatureCandidate(actualSignature, $rival, receiverAct) and $rival != compatible) with CallSignature rival {
                         body -> {
                             var rivalArg: CallArgument = actualSignature->hasArguments;
                             var rivalParam: CallArgument = rival->hasArguments;
@@ -232,7 +244,7 @@ fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct, rec
                         false, null -> out;
                     };
                     var compatibleOwner: CallSignature = compatible;
-                    `fragment`:findMoreSpecificOwner(actualSignature, compatible, compatibleOwner) out null;
+                    `fragment`:findMoreSpecificOwner(actualSignature, compatible, compatibleOwner, receiverAct) out null;
                     ask (compatibleOwner == compatible) out true else { conclude: null; };
                     conclude: true with (boundSignature = compatible);
                 }

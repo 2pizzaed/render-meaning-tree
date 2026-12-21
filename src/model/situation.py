@@ -112,9 +112,18 @@ class CallSignature:
     return_type: Type | None = None
     procedure_body: Construct | None = None
     call: Construct | None = None
+    declared_owner: Type | None = None
     # Класс объекта-получателя, если он виден по коду: в LOQI попадает через значения
     # действия receiver, а не через сигнатуру.
     object_class: Type | None = None
+    hides: list[CallSignature] = field(default_factory=list)
+
+    @property
+    def lookup_owner(self) -> Type | None:
+        """Начало поиска при планировании, пока акта получателя ещё нет."""
+        if self.call is not None and self.call.owner.code.language == "python":
+            return self.object_class or self.declared_owner
+        return self.declared_owner
 
     @property
     def required_arg_count(self) -> int:

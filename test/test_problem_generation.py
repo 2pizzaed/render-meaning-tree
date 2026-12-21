@@ -346,18 +346,31 @@ def test_rejected_fragment_gives_no_problems_with_logged_reason(
     assert any(reason in message for message in _reasons(caplog))
 
 
-def test_definition_other_than_meaning_tree_gives_no_problems(caplog: pytest.LogCaptureFixture):
-    # Сокрытие имён: B::f(int) скрывает A::f(double), а граф входит в A::f.
+def test_hidden_reference_overload_does_not_block_generation() -> None:
     code = (
-        "struct A { int f(double x) {return 1;} }; struct B : A { int f(int x) {return 2;} };\n"
-        "B* b = new B(); int r = b->f(1.5);"
+        "struct A { int f(int& x) {return 1;} }; struct B : A { int f(int x) {return 2;} };\n"
+        "B b; int x = 1; int r = b.f(x);"
     )
+    [problem] = code_snippet_to_problems(code, language="c++", mode="full", config=FAST_CONFIG)
+    assert "nearer_definition_hides_farther" in problem.skills
+    assert "overriding_method_executed" not in problem.skills
+
+
+def test_definition_other_than_meaning_tree_gives_no_problems(caplog: pytest.LogCaptureFixture):
+    pipeline = _checked(
+        "int f(int x) {return 1;} int f(double x) {return 2;}\nint r = f(1);",
+        language="c++",
+        mode="full",
+    )
+    # Меняем тип только в ситуации, чтобы вызвать расхождение с выбором MT.
+    [call] = [s for s in pipeline.registry.call_signatures.values() if s.call]
+    call.arguments[0].type = pipeline.registry.types["double"]
     with caplog.at_level(logging.INFO):
-        problems = code_snippet_to_problems(code, language="c++", mode="full", config=FAST_CONFIG)
+        problems = pipeline.run().results()
 
     assert problems == []
     assert any(
-        "тренажёр входит в A.f(double), а программа выбирает B.f(int)" in message
+        "тренажёр входит в f(double), а программа выбирает f(int)" in message
         for message in _reasons(caplog)
     )
 

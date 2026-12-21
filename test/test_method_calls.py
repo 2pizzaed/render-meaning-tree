@@ -7,7 +7,7 @@ from src.ast_managers import prepare_code
 from src.coderenderer.html import extract_buttons_from_context, prepare_html_context
 from src.generator.registry import SituationRegistry
 from src.generator.serialization import registry_to_loqi
-from src.generator.skills import has_overload_exact_match_preferred
+from src.generator.skills import collect_skills, has_overload_exact_match_preferred
 from src.generator.utilities import code_manager_to_registry, code_snippet_to_registry
 from src.helpers.tpg import TraceStep
 from src.helpers.tpg.explanations import (
@@ -50,7 +50,7 @@ def test_method_with_local_body_has_construct_signature_and_buttons(
     assert construct is not None and construct.rule.name == "method_call_structure"
     signature = registry.call_signatures[call["id"]]
     assert signature.call is construct
-    assert signature.owner is registry.types["A"]
+    assert signature.owner is None and signature.declared_owner is registry.types["A"]
     assert signature.arguments[0].type is registry.types["int"]
     for role in ("receiver", "func"):
         [action] = [a for a in construct.actions if a.rule.role == role]
@@ -62,6 +62,10 @@ def test_method_with_local_body_has_construct_signature_and_buttons(
         "step-out",
     }
     _, loqi = registry_to_loqi(registry)
+    assert loqi.count("hasDeclaredOwner(") == 1
+    assert loqi.count("hasOwner(") == sum(
+        s.owner is not None for s in registry.call_signatures.values() if s.procedure_body
+    )
     situation = tmp_path / "methods.loqi"
     situation.write_text(loqi, encoding="utf-8")
     assert validate_domain_loqi(situation, "domain", tag=language.replace("c++", "cpp"))
@@ -187,7 +191,7 @@ def test_inherited_and_static_method_owners() -> None:
         mode="full",
     )
     calls = [s for s in registry.call_signatures.values() if s.call is not None]
-    assert {s.name: s.owner.name if s.owner else None for s in calls} == {
+    assert {s.name: s.declared_owner.name if s.declared_owner else None for s in calls} == {
         "f": "B",
         "s": "A",
     }
@@ -201,7 +205,7 @@ def test_self_method_calls_are_constructed() -> None:
     )
     calls = [s for s in registry.call_signatures.values() if s.call is not None]
     assert len(calls) == 1 and calls[0].name == "f"
-    assert calls[0].owner is registry.types["A"]
+    assert calls[0].declared_owner is registry.types["A"]
 
 
 def test_method_receiver_call_is_evaluated_before_method() -> None:
@@ -213,7 +217,7 @@ def test_method_receiver_call_is_evaluated_before_method() -> None:
     )
     calls = {s.name: s for s in registry.call_signatures.values() if s.call is not None}
     assert set(calls) == {"make", "f"}
-    assert calls["f"].owner is registry.types["A"]
+    assert calls["f"].declared_owner is registry.types["A"]
     [statement] = [
         c
         for c in registry.constructs.values()
@@ -245,7 +249,7 @@ def test_cpp_out_of_class_method_body_is_available() -> None:
     definition = registry.code.program_procedure_definition(call.id)
     assert definition is not None
     assert registry.get_construct_for(call.id) is not None
-    assert registry.call_signatures[call.id].owner is registry.types["A"]
+    assert registry.call_signatures[call.id].declared_owner is registry.types["A"]
     [formal] = [
         s
         for s in registry.call_signatures.values()
@@ -778,8 +782,19 @@ _CPP_OVERRIDE = (
             "для объекта типа A", id="cpp_non_virtual_object_class",
         ),
         pytest.param(
-            "python", f"{_PYTHON_OVERRIDE}a = B(1)\nr = a.f()\n", "A", "call_owner_preferred",
-            "Для объекта типа B выполняется", id="python_declared_type",
+            "c++",
+            "struct A { int f(int x) {return 1;} }; "
+            "struct B : A { int f(int x) {return 2;} int f(double x) {return 3;} }; "
+            "struct C : B {};\nC c; int r = c.f(1);",
+            "A", "call_hidden_method", "раньше встречается класс B", id="cpp_hidden_by_overloads",
+        ),
+        pytest.param(
+            "python", f"{_PYTHON_OVERRIDE}a = B(1)\nr = a.f()\n", "A", "call_hidden_method",
+            "Метод f класса A скрыт", id="python_hidden",
+        ),
+        pytest.param(
+            "python", f"{_PYTHON_OVERRIDE}a: A = B(1)\nr = a.f()\n", "A", "call_hidden_method",
+            "Метод f класса A скрыт", id="python_declared_type",
         ),
     ],
 )
@@ -822,6 +837,70 @@ def test_main_checks_override_by_object_class(
     assert output.result.result is False
     assert diagnostic in str(output.result.trace)
     assert explained is not None and explained in str(feedback["localizedExplanations"])
+
+
+@pytest.mark.parametrize(
+    ("language", "code"),
+    [
+        (
+            "c++",
+            (
+                "struct A { int f(double x) {return 1;} }; "
+                "struct B : A { int f(int x) {return 2;} };\nB b; int r = b.f(1.5);"
+            ),
+        ),
+        (
+            "python",
+            (
+                "class A:\n def f(self, x):\n  return 1\n"
+                "class B(A):\n def f(self, x, y=0):\n  return 2\nb: A = B()\nr = b.f(1)\n"
+            ),
+        ),
+    ],
+)
+def test_hidden_method_is_excluded_before_overload_resolution(
+    tmp_path: Path, language: SupportedProgrammingLanguage, code: str
+) -> None:
+    registry = code_snippet_to_registry(code, language=language, mode="full")
+    [call] = [s for s in registry.call_signatures.values() if s.call and s.name == "f"]
+    if language == "python":
+        assert call.declared_owner is registry.types["A"]
+        assert call.object_class is registry.types["B"]
+    _advance_to_call(tmp_path, registry, call)
+    registry.variables["P"] = registry.trace_acts[-1]
+    skill = "nearer_definition_hides_farther"
+    for owner in ("A", "B"):
+        [selected] = [
+            s for s in registry.call_signatures.values()
+            if s.procedure_body and s.name == "f" and s.owner is registry.types[owner]
+        ]
+        assert selected.procedure_body is not None
+        [body_action] = selected.procedure_body.action_by_role("func_body")
+        body = body_action.expands_to()
+        assert body is not None
+        action = body.begin_action()
+        if not action.is_opaque:
+            [action] = body.action_by_role("first")
+        registry.variables["A"] = action
+        result = solve_pipeline_reasoning(
+            tmp_path, registry, model_dir="domain", json_trace=True, restore_exported_trace=False
+        ).result
+        feedback = serialize_reasoning_result(result, language)
+        assert not result.exceptions and result.result is (owner == "B"), feedback["explanations"]
+        texts = feedback["localizedExplanations"]
+        assert isinstance(texts, dict) and "${" not in str(texts)
+        assert skill in str(feedback["skills"])
+        assert "overload_" not in str(feedback["skills"])
+        if owner == "A":
+            assert "Метод f класса A скрыт" in str(texts["RU"])
+            assert "method f in class A is hidden" in str(texts["EN"])
+        else:
+            assert "класс B" in str(texts["RU"])
+            assert "Class B" in str(texts["EN"])
+    find_graph_next_correct_action(tmp_path, registry, model_dir="domain")
+    skills = collect_skills(registry.code.ast, registry.trace_acts)
+    assert skill in skills
+    assert not skills.intersection({"overload_matches_arguments", "overload_exact_match_preferred"})
 
 
 @pytest.mark.parametrize(
@@ -1253,7 +1332,7 @@ def test_main_confirms_call_skills_only_for_real_choice(
         for s in registry.call_signatures.values()
         if s.procedure_body is not None and s.name == actual.name
     ]
-    formal = next((s for s in formals if s.owner is actual.owner), formals[0])
+    formal = next((s for s in formals if s.owner is actual.declared_owner), formals[0])
     assert formal.procedure_body is not None
     [body_action] = formal.procedure_body.action_by_role("func_body")
     body = body_action.expands_to()
@@ -1271,6 +1350,7 @@ def test_main_confirms_call_skills_only_for_real_choice(
     assert output.result.result is True and not output.result.exceptions
     feedback = serialize_reasoning_result(output.result)
     all_call_skills = {
+        "nearer_definition_hides_farther",
         "method_found_in_receiver_hierarchy",
         "overriding_method_executed",
         "overload_matches_arguments",

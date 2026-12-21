@@ -124,4 +124,5 @@ def _called_function(
     signature = registry.call_signatures.get(call.ast_id)
     if signature is None:
         return None
-    return signature.name, signature.owner.name if signature.owner is not None else None
+    owner = signature.lookup_owner
+    return signature.name, owner.name if owner is not None else None

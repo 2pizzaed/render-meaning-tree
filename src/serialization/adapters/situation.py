@@ -105,6 +105,7 @@ class CallSignatureAdapter:
         relationships: list[RelationshipLink] = []
         for name, target in (
             ("hasOwner", _type_reference(obj.owner) if obj.owner is not None else None),
+            ("hasDeclaredOwner", _type_reference(obj.declared_owner) if obj.declared_owner else None),
             (
                 "hasReturnType",
                 _type_reference(obj.return_type)
@@ -117,6 +118,7 @@ class CallSignatureAdapter:
         ):
             if target is not None:
                 relationships.append(ctx.relationship(name, target))
+        relationships.extend(ctx.relationship("hides", hidden) for hidden in obj.hides)
         return LoqiObjectSpec(
             properties=(
                 ctx.property("name", obj.name),

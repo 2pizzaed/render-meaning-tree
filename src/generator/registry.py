@@ -81,6 +81,19 @@ class SituationRegistry(PipelineRegistry):
         }
         return clone
 
+    def hidden_definitions(self, call: CallSignature) -> set[CallSignature]:
+        """Определения, скрытые при поиске от начального класса вызова."""
+        owner = call.lookup_owner
+        if owner is None:
+            return set()
+        owners = owner.with_ancestors()
+        return {
+            hidden
+            for method in self.call_signatures.values()
+            if method.name == call.name and method.owner in owners
+            for hidden in method.hides
+        }
+
     def domain_objects(self) -> list[Any]:
         """Объекты ситуации для сериализации: использованные rules, затем situation."""
         actions = self.all_actions()

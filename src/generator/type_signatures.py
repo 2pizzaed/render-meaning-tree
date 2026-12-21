@@ -288,21 +288,28 @@ class _TypeSignatureBuilder:
             ]
             for previous, following in pairwise(arguments):
                 previous.next_argument = following
-            owner = self._type(self.code.call_owner_type(node["id"]))
+            static_type = self._type(self.code.declared_owner(node))
+            object_class = self._type(_class_node(self.code.receiver_object_type(node)))
+            receiver = self.code.call_receiver(node)
+            if self.code.language == "python" and receiver and receiver["type"] == "self_reference":
+                # В замкнутой иерархии без потомков класс self известен.
+                enclosing = self._type(self.code.call_owner_type(node["id"]))
+                if enclosing and not any(enclosing in t.parents for t in self.type_declarations):
+                    object_class = enclosing
             if node["type"] == "function_call" and not any(
                 s.name == name and s.owner is not None
                 for s in self.registry.call_signatures.values()
             ):
-                owner = None
+                static_type = None
             # Без типа результата: его знает только уже выбранное объявление,
             # а выбор перегрузки от типа результата не зависит.
             self.registry.call_signatures[node["id"]] = CallSignature(
                 ast_id=node["id"],
                 name=name,
                 arguments=arguments,
-                declared_owner=owner,
+                declared_owner=static_type,
                 call=construct,
-                object_class=self._type(_class_node(self.code.receiver_object_type(node))),
+                object_class=object_class,
             )
         if self.code.language == "c++":
             self._normalize_cpp_arguments()

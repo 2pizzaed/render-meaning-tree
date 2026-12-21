@@ -28,7 +28,7 @@ def call_graph(registry: SituationRegistry) -> list[CallSite]:
     sites: list[CallSite] = []
     signatures = list(registry.call_signatures.values())
     for actual in signatures:
-        if actual.call is None:
+        if actual.call is None or actual.missing_receiver_class:
             continue
         owner = actual.lookup_owner
         owners = owner.with_ancestors() if owner is not None else [None]

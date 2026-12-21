@@ -1094,16 +1094,15 @@ fragment checkLevel(C: ConcreteConstruct) {
 lambda knownObjectClass(R: TraceAct) =
     R->hasAction->derivedFrom.role == "receiver" and R=>hasValue() and R->hasValue=>hasType();
 
-lambda lookupByObject(R: TraceAct) =
-    knownObjectClass(R) and obj:TraceConfig.method_lookup == MethodLookupKind:runtime;
+// Только у свободной функции нет ни статического типа, ни акта получателя.
+lambda hasReceiver(actual: CallSignature, R: TraceAct) =
+    actual=>hasDeclaredOwner() or R->hasAction->derivedFrom.role == "receiver";
 
-// Для явного обращения к предку акт не задаёт класс объекта.
-// Если класс неизвестен, генератор исключает зависимые от него вызовы.
 lambda lookupClass(actual: CallSignature, R: TraceAct) =
-    lookupByObject(R) ? R->hasValue->hasType : actual->hasDeclaredOwner;
+    actual=>hasDeclaredOwner() ? actual->hasDeclaredOwner : R->hasValue->hasType;
 
 lambda ownerReachable(actual: CallSignature, formal: CallSignature, R: TraceAct) =
-    (actual=>hasDeclaredOwner() or lookupByObject(R)) ?
+    hasReceiver(actual, R) ?
         formal=>hasOwner() and (
             lookupClass(actual, R) == formal->hasOwner or
             lookupClass(actual, R)=>inheritedFrom(formal->hasOwner)
@@ -1189,7 +1188,7 @@ fragment exactArgumentsMatch(first: CallSignature, second: CallSignature) {
 // Здесь и в двух следующих проверках «возразить нечего» — correct, а не null:
 // null в agg and перекрыл бы ошибку соседней проверки.
 fragment checkOwnerPreference(actual: CallSignature, formal: CallSignature, R: TraceAct) {
-    ask (formal=>hasOwner() and (actual=>hasDeclaredOwner() or lookupByObject(R))) out true else { conclude: correct; };
+    ask (formal=>hasOwner() and hasReceiver(actual, R)) out true else { conclude: correct; };
     // Ошибка: метод с теми же параметрами переопределён в классе, ближе к классу поиска.
     cycle or (
         $overriding=>belongsToProcedureBody() and $overriding.name == actual.name and
@@ -1451,6 +1450,9 @@ fragment checkProcedureBinding() {
     var callSignature: CallSignature = find CallSignature actual {
         $actual=>belongsToCall(P->inFrame->hasAction->belongsTo)
     } out true else { conclude: null; };
+    ask (hasReceiver(callSignature, receiverAct) and not callSignature=>hasDeclaredOwner() and not knownObjectClass(receiverAct)) out false else {
+        conclude: error [exception = true; exceptionName = "UnknownReceiverClass";];
+    };
     var selectedSignature: CallSignature = find CallSignature formal {
         $formal=>belongsToProcedureBody() and
         $formal->belongsToProcedureBody == selectedProcedure
@@ -1471,7 +1473,7 @@ fragment checkProcedureBinding() {
     agg and {
         owner -> {
             ask (bodyOwnerReachable(callSignature, selectedSignature, receiverAct, selectedSignature)) out true else {
-                ask ((callSignature=>hasDeclaredOwner() or lookupByObject(receiverAct)) and selectedSignature=>hasOwner()) {
+                ask (hasReceiver(callSignature, receiverAct) and selectedSignature=>hasOwner()) {
                     true -> {
                         var receiverType: Type = receiverClass(callSignature, selectedSignature, receiverAct);
                         var selectedClass: Type = selectedSignature->hasOwner;
@@ -1483,7 +1485,7 @@ fragment checkProcedureBinding() {
                         ];
                     }
                     false -> {
-                        ask ((callSignature=>hasDeclaredOwner() or lookupByObject(receiverAct))) {
+                        ask (hasReceiver(callSignature, receiverAct)) {
                             true -> {
                                 var objectClass: Type = lookupClass(callSignature, receiverAct);
                                 conclude: error [

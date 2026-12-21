@@ -105,12 +105,16 @@ def fragment_rejections(
             or isinstance(receiver, dict) and receiver.get("type") == "super_class_reference"
         ):
             continue
+        if code.language == "python" and not call.missing_receiver_class:
+            continue
         overriding = _overriding_class(registry, call)
         if overriding is not None:
             reasons.append(
                 f"{_at(code, call.ast_id)}класс объекта в вызове {call.name} не виден по коду, "
                 f"а метод переопределён в {overriding.name}"
             )
+        elif call.missing_receiver_class:
+            reasons.append(f"{_at(code, call.ast_id)}класс объекта в вызове {call.name} не виден по коду")
     return list(dict.fromkeys(reasons))
 
 
@@ -201,7 +205,13 @@ def _overriding_class(registry: SituationRegistry, call: CallSignature) -> Type 
     Без класса объекта граф входит в метод объявленного типа, а выполниться может
     переопределение: тело зависит от выполнения, а не от кода.
     """
-    if call.declared_owner is None:
+    owner = call.declared_owner
+    if owner is None and registry.code.language == "python":
+        # Аннотация полезна для диагностики, но не определяет начало поиска.
+        declared = registry.code.call_owner_type(call.ast_id)
+        if declared is not None:
+            owner = registry.types.get(ast_type_name(declared))
+    if owner is None:
         return None
     definitions = [
         s
@@ -214,13 +224,13 @@ def _overriding_class(registry: SituationRegistry, call: CallSignature) -> Type 
         for s in definitions
         if s.dispatch is MethodDispatchKind.VIRTUAL
         and s not in hidden
-        and s.owner in call.declared_owner.with_ancestors()
+        and s.owner in owner.with_ancestors()
     ]
     for definition in definitions:
         assert definition.owner is not None
         if (
-            definition.owner is not call.declared_owner
-            and call.declared_owner in definition.owner.with_ancestors()
+            definition.owner is not owner
+            and owner in definition.owner.with_ancestors()
             and any(
                 registry.code.language == "python"
                 or [a.type for a in definition.arguments]

@@ -705,12 +705,18 @@ class CodeManager:
                         pending.append(parent_name)
         return names
 
-    def receiver_object_type(self, call: Node) -> Node | None:
-        """Тип объекта, одинаковый при всех выполнениях вызова, если он известен."""
+    @staticmethod
+    def call_receiver(call: Node) -> Node | None:
+        """Получатель вызова без внешних скобок."""
         receiver = call.get("receiver")
         while isinstance(receiver, dict) and receiver.get("type") == "parenthesized_expression":
             receiver = receiver.get("expression")
-        if call.get("qualifier") or not isinstance(receiver, dict):
+        return cast(Node, receiver) if isinstance(receiver, dict) else None
+
+    def receiver_object_type(self, call: Node) -> Node | None:
+        """Тип объекта, одинаковый при всех выполнениях вызова, если он известен."""
+        receiver = self.call_receiver(call)
+        if call.get("qualifier") or receiver is None:
             return None
         if receiver.get("type") == "object_new_expression":
             target = receiver.get("target_type")
@@ -735,12 +741,26 @@ class CodeManager:
             return actual
         return self.call_owner_type(call["id"])
 
+    def declared_owner(self, call: Node) -> Node | None:
+        """Тип, ограничивающий поиск метода независимо от класса объекта."""
+        if self.language != "python" or call.get("qualifier"):
+            return self.call_owner_type(call["id"])
+        receiver = self.call_receiver(call)
+        if receiver is None:
+            return None
+        # В Python только super() и имя класса явно задают начало поиска.
+        if receiver["type"] == "super_class_reference" or (
+            receiver["type"] == "identifier" and not any(self._visible_declaration(receiver["id"]))
+        ):
+            return self.call_owner_type(call["id"])
+        return None
+
     def call_owner_type(self, call_id: int) -> Node | None:
-        """Получить статический тип явного либо неявного получателя вызова."""
+        """Тип получателя по AST, включая аннотации Python и явное обращение к предку."""
         call = self.get_node_by_id(call_id)
         if call is None:
             return None
-        receiver = call.get("receiver")
+        receiver = self.call_receiver(call)
         resolved_id = call.get("resolved_declaration_id")
         resolved = self.get_node_by_id(resolved_id) if isinstance(resolved_id, int) else None
         if call.get("qualifier") or (

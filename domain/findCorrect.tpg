@@ -8,16 +8,15 @@ lambda callSignatureOf(call: ConcreteConstruct) = find CallSignature actual {
 lambda knownObjectClass(R: TraceAct) =
     R->hasAction->derivedFrom.role == "receiver" and R=>hasValue() and R->hasValue=>hasType();
 
-lambda lookupByObject(R: TraceAct) =
-    knownObjectClass(R) and obj:TraceConfig.method_lookup == MethodLookupKind:runtime;
+// Только у свободной функции нет ни статического типа, ни акта получателя.
+lambda hasReceiver(actual: CallSignature, R: TraceAct) =
+    actual=>hasDeclaredOwner() or R->hasAction->derivedFrom.role == "receiver";
 
-// Для явного обращения к предку акт не задаёт класс объекта.
-// Если класс неизвестен, генератор исключает зависимые от него вызовы.
 lambda lookupClass(actual: CallSignature, R: TraceAct) =
-    lookupByObject(R) ? R->hasValue->hasType : actual->hasDeclaredOwner;
+    actual=>hasDeclaredOwner() ? actual->hasDeclaredOwner : R->hasValue->hasType;
 
 lambda ownerReachable(actual: CallSignature, formal: CallSignature, R: TraceAct) =
-    (actual=>hasDeclaredOwner() or lookupByObject(R)) ?
+    hasReceiver(actual, R) ?
         formal=>hasOwner() and (
             lookupClass(actual, R) == formal->hasOwner or
             lookupClass(actual, R)=>inheritedFrom(formal->hasOwner)
@@ -197,6 +196,9 @@ fragment moreSpecific(arg: CallArgument, preferred: CallArgument, other: CallArg
 fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct, receiverAct: TraceAct) {
     var actualSignature: CallSignature = callSignatureOf(call) out true else {
         conclude: error [exception = true; exceptionName = "MissingCallSignature";];
+    };
+    ask (hasReceiver(actualSignature, receiverAct) and not actualSignature=>hasDeclaredOwner() and not knownObjectClass(receiverAct)) out false else {
+        conclude: error [exception = true; exceptionName = "UnknownReceiverClass";];
     };
     var boundSignature: CallSignature = actualSignature;
     cycle mutex (signatureCandidate(actualSignature, $formal, receiverAct)) with CallSignature formal {

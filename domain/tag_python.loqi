@@ -3,10 +3,6 @@
 // Truth-value testing is not a conversion edge to bool.
 // https://docs.python.org/3.14/library/stdtypes.html#numeric-types-int-float-complex
 
-obj TraceConfig : TraceConfigSpec {
-	method_lookup = MethodLookupKind:runtime ;
-}
-
 obj type_object : Type {
 	name = "object" ;
 	kind = TypeKind:reference ;

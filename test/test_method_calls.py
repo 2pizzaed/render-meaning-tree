@@ -5,6 +5,8 @@ import pytest
 
 from src.ast_managers import prepare_code
 from src.coderenderer.html import extract_buttons_from_context, prepare_html_context
+from src.generator.fragment import fragment_rejections
+from src.generator.helpers.call_graph import call_graph
 from src.generator.registry import SituationRegistry
 from src.generator.serialization import registry_to_loqi
 from src.generator.skills import collect_skills, has_overload_exact_match_preferred
@@ -50,7 +52,9 @@ def test_method_with_local_body_has_construct_signature_and_buttons(
     assert construct is not None and construct.rule.name == "method_call_structure"
     signature = registry.call_signatures[call["id"]]
     assert signature.call is construct
-    assert signature.owner is None and signature.declared_owner is registry.types["A"]
+    assert signature.owner is None
+    expected_type = None if language == "python" else registry.types["A"]
+    assert signature.declared_owner is expected_type
     assert signature.arguments[0].type is registry.types["int"]
     for role in ("receiver", "func"):
         [action] = [a for a in construct.actions if a.rule.role == role]
@@ -62,7 +66,7 @@ def test_method_with_local_body_has_construct_signature_and_buttons(
         "step-out",
     }
     _, loqi = registry_to_loqi(registry)
-    assert loqi.count("hasDeclaredOwner(") == 1
+    assert loqi.count("hasDeclaredOwner(") == int(expected_type is not None)
     assert loqi.count("hasOwner(") == sum(
         s.owner is not None for s in registry.call_signatures.values() if s.procedure_body
     )
@@ -197,15 +201,17 @@ def test_inherited_and_static_method_owners() -> None:
     }
 
 
-def test_self_method_calls_are_constructed() -> None:
+@pytest.mark.parametrize("receiver", ["self", "(self)"])
+def test_self_method_calls_are_constructed(receiver: str) -> None:
     registry = code_snippet_to_registry(
-        "class A:\n def f(self, x):\n  return x\n def g(self):\n  return self.f(1)\n",
+        f"class A:\n def f(self, x):\n  return x\n def g(self):\n  return {receiver}.f(1)\n",
         language="python",
         mode="full",
     )
     calls = [s for s in registry.call_signatures.values() if s.call is not None]
     assert len(calls) == 1 and calls[0].name == "f"
-    assert calls[0].declared_owner is registry.types["A"]
+    assert calls[0].declared_owner is None
+    assert calls[0].object_class is registry.types["A"]
 
 
 def test_method_receiver_call_is_evaluated_before_method() -> None:
@@ -459,6 +465,38 @@ def test_find_correct_enters_override_of_object_class(
         if act.action.rule.role == "BEGIN" and act.action.parent.ast_id in owners
     ]
     assert entered == [expected_owner]
+
+
+def test_unknown_receiver_cannot_select_module_function(tmp_path: Path) -> None:
+    registry = code_snippet_to_registry(
+        "def f():\n return 0\n"
+        "class A:\n def f(self):\n  return 1\n"
+        "def run(a: A):\n return a.f()\nr = run(A())\n",
+        language="python",
+        mode="full",
+    )
+    signatures = [s for s in registry.call_signatures.values() if s.name == "f"]
+    [call] = [s for s in signatures if s.call]
+    assert call.lookup_owner is None
+    reasons = fragment_rejections(registry, max_loop_iterations=10)
+    assert any("класс объекта в вызове f не виден" in reason for reason in reasons)
+    assert not any(site.call is call.call for site in call_graph(registry))
+
+    _advance_to_call(tmp_path, registry, call)
+    registry.variables["P"] = registry.trace_acts[-1]
+    hint = solve_pipeline_reasoning(
+        tmp_path, registry, model_dir="domain", tree="findCorrect", restore_exported_trace=False
+    ).result
+    assert any(e.exception_name == "UnknownReceiverClass" for e in hint.exceptions)
+
+    [free] = [s.procedure_body for s in signatures if s.procedure_body and s.owner is None]
+    [entry] = free.action_by_role("func_body")
+    body = entry.expands_to()
+    assert body is not None
+    [action] = body.action_by_role("first")
+    registry.variables["A"] = action
+    check = solve_pipeline_reasoning(tmp_path, registry, model_dir="domain").result
+    assert check.result is False
 
 
 def test_find_correct_enters_module_function_from_python_method(tmp_path: Path) -> None:
@@ -864,8 +902,13 @@ def test_hidden_method_is_excluded_before_overload_resolution(
     registry = code_snippet_to_registry(code, language=language, mode="full")
     [call] = [s for s in registry.call_signatures.values() if s.call and s.name == "f"]
     if language == "python":
-        assert call.declared_owner is registry.types["A"]
+        assert call.declared_owner is None
         assert call.object_class is registry.types["B"]
+        assert call.lookup_owner is registry.types["B"]
+        _, loqi = registry_to_loqi(registry)
+        assert "hasDeclaredOwner(" not in loqi
+    else:
+        assert call.declared_owner is registry.types["B"]
     _advance_to_call(tmp_path, registry, call)
     registry.variables["P"] = registry.trace_acts[-1]
     skill = "nearer_definition_hides_farther"
@@ -1332,7 +1375,7 @@ def test_main_confirms_call_skills_only_for_real_choice(
         for s in registry.call_signatures.values()
         if s.procedure_body is not None and s.name == actual.name
     ]
-    formal = next((s for s in formals if s.owner is actual.declared_owner), formals[0])
+    formal = next((s for s in formals if s.owner is actual.lookup_owner), formals[0])
     assert formal.procedure_body is not None
     [body_action] = formal.procedure_body.action_by_role("func_body")
     body = body_action.expands_to()

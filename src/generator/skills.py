@@ -375,7 +375,7 @@ def _owner_reachable(actual: CallSignature, formal: CallSignature) -> bool:
     """Mirror of TPG ``ownerReachable``: receiver class or ancestor, or both without class."""
     owner = actual.lookup_owner
     if owner is None or formal.owner is None:
-        return owner is formal.owner
+        return owner is formal.owner and not actual.missing_receiver_class
     return formal.owner in owner.with_ancestors()
 
 

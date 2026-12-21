@@ -122,7 +122,7 @@ def _called_function(
 ) -> tuple[str, str | None] | None:
     """Группировать варианты по имени и получателю без выбора определения."""
     signature = registry.call_signatures.get(call.ast_id)
-    if signature is None:
+    if signature is None or signature.missing_receiver_class:
         return None
     owner = signature.lookup_owner
     return signature.name, owner.name if owner is not None else None

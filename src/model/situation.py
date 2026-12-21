@@ -121,9 +121,16 @@ class CallSignature:
     @property
     def lookup_owner(self) -> Type | None:
         """Начало поиска при планировании, пока акта получателя ещё нет."""
-        if self.call is not None and self.call.owner.code.language == "python":
-            return self.object_class or self.declared_owner
-        return self.declared_owner
+        return self.declared_owner or self.object_class
+
+    @property
+    def missing_receiver_class(self) -> bool:
+        """У вызова есть получатель, но неизвестно, с какого класса начать поиск."""
+        return (
+            self.lookup_owner is None
+            and self.call is not None
+            and bool(self.call.action_by_role("receiver"))
+        )
 
     @property
     def required_arg_count(self) -> int:

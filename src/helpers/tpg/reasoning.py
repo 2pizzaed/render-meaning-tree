@@ -9,7 +9,13 @@ from src.generator.registry import SituationRegistry
 from src.generator.serialization import registry_to_loqi
 from src.helpers.tpg.trace import restore_trace_from_loqi
 from src.model.rules import StructureType
-from src.model.situation import Action, SemanticValue, TraceAct, TraceState
+from src.model.situation import (
+    Action,
+    CallSignature,
+    SemanticValue,
+    TraceAct,
+    TraceState,
+)
 from src.serialization.loqi import LoqiSerializer
 from src.tpg_domain import ReasoningCallError, ReasoningResult, solve_reasoning
 
@@ -35,6 +41,21 @@ class PipelineReasoningOutput:
     trace_state: TraceState | None
     # Индекс последнего проверенного действия selected_trace (только для пошаговой проверки).
     step_index: int | None = None
+
+
+class FindCorrectError(RuntimeError):
+    """При отказе в выборе определения сохраняет сигнатуру проблемного вызова."""
+
+    def __init__(self, output: PipelineReasoningOutput) -> None:
+        super().__init__(f"findCorrect solve failed: {output.result}")
+        self.unresolved_call: CallSignature | None = None
+        if not any(e.exception_name == "AmbiguousOrMissingProcedure" for e in output.result.exceptions):
+            return
+        variable = output.result.variable_objects.get("actualSignature")
+        if isinstance(variable, dict):
+            actual = output.serializer.object_by_name(variable.get("object_name", ""))
+            if isinstance(actual, CallSignature):
+                self.unresolved_call = actual
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,7 +157,7 @@ def solve_graph_full_reasoning(
             )
             raise
         if last_output.result.result is not True or last_output.result.exceptions:
-            raise RuntimeError(f"findCorrect solve failed: {last_output.result}")
+            raise FindCorrectError(last_output)
         if last_output.exported_loqi is None:
             raise RuntimeError(
                 "reasoner returned correct result without exported specificDomain"

@@ -18,7 +18,7 @@ from pathlib import Path
 
 from src.generator.concepts import collect_concepts
 from src.generator.exceptions import BudgetExhausted, TraceTooLong
-from src.generator.fragment import definition_choice_rejections
+from src.generator.fragment import definition_choice_rejections, unresolved_call_reason
 from src.generator.problems import (
     LearningProblem,
     ProblemGenerationConfig,
@@ -29,7 +29,7 @@ from src.generator.registry import SituationRegistry
 from src.generator.skills import CALL_VALUE_SKILL, collect_skills
 from src.generator.value_annotations import bind_call_end_hints, strip_value_markers
 from src.generator.value_plan import ActionKey, ValueVariant, action_key, is_receiver
-from src.helpers.tpg.reasoning import solve_graph_full_reasoning
+from src.helpers.tpg.reasoning import FindCorrectError, solve_graph_full_reasoning
 from src.model.situation import Action, SemanticValue
 from src.pipeline import Pipeline
 from src.tpg_domain import ReasoningCallError
@@ -211,6 +211,8 @@ class LearningProblemClassificationPipeline(Pipeline[SituationRegistry]):
                 action.bind_values()
 
     def _failure_reason(self, error: Exception) -> str:
+        if isinstance(error, FindCorrectError) and error.unresolved_call is not None:
+            return unresolved_call_reason(self.registry, error.unresolved_call)
         exhausted = self._exhausted_annotation()
         if exhausted is not None:
             return exhausted

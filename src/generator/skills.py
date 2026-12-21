@@ -386,7 +386,7 @@ def _same_parameter_types(first: CallSignature, second: CallSignature) -> bool:
 
 
 def _other_definitions(
-    registry: SituationRegistry, actual: CallSignature, formal: CallSignature
+    registry: SituationRegistry, actual: CallSignature, formal: CallSignature | None
 ) -> Iterator[CallSignature]:
     """Other definitions of the same name after name hiding at this call."""
     hidden = registry.hidden_definitions(actual)
@@ -395,7 +395,7 @@ def _other_definitions(
         for other in registry.call_signatures.values()
         if other is not formal
         and other.procedure_body is not None
-        and other.name == formal.name
+        and other.name == actual.name
         and other not in hidden
     )
 
@@ -449,39 +449,50 @@ def has_overload_matches_arguments(
 def _argument_fits(
     argument: CallArgument, parameter: CallArgument, conversions: TypeConversionRegistry
 ) -> bool:
-    """Check a typed argument against a competing parameter, including mutable C++ references."""
-    if argument.type is None or parameter.type is None:
-        return False
+    """Mirror argumentFits, including untyped arguments and mutable C++ references."""
     if parameter.passed_by_explicit_reference and not parameter.is_const:
         return (
             argument.value_category is ValueCategory.LVALUE
             and not argument.is_const
+            and argument.type is not None
+            and parameter.type is not None
             and parameter.type in argument.type.with_ancestors()
         )
+    if argument.type is None or parameter.type is None:
+        return True
     return conversions.can_convert_value(argument.type, parameter.type)
+
+
+def applicable_definitions(
+    registry: SituationRegistry, actual: CallSignature, exclude: CallSignature | None = None
+) -> Iterator[CallSignature]:
+    """Visible definitions accepting the supplied arguments before overload ranking."""
+    conversions = None
+    for other in _other_definitions(registry, actual, exclude):
+        if not _owner_reachable(actual, other):
+            continue
+        if not other.required_arg_count <= actual.total_arg_count <= other.total_arg_count:
+            continue
+        if conversions is None:
+            conversions = TypeConversionRegistry(registry.code.language)
+        if all(
+            _argument_fits(arg, param, conversions)
+            for arg, param in zip(actual.arguments, other.arguments, strict=False)
+        ):
+            yield other
 
 
 def has_overload_exact_match_preferred(
     ast: ASTNodeManager, trace: Sequence[TraceAct]
 ) -> bool:
     """A resolved call used exact matching or inheritance to beat another applicable overload."""
-    conversions = None
-    for registry, actual, formal in call_bindings(ast, trace):
-        if not actual.arguments:
-            continue
-        for other in _other_definitions(registry, actual, formal):
-            if not _owner_reachable(actual, other) or _same_parameter_types(formal, other):
-                continue
-            if not other.required_arg_count <= actual.total_arg_count <= other.total_arg_count:
-                continue
-            if conversions is None:
-                conversions = TypeConversionRegistry(registry.code.language)
-            if all(
-                _argument_fits(arg, param, conversions)
-                for arg, param in zip(actual.arguments, other.arguments, strict=False)
-            ):
-                return True
-    return False
+    return any(
+        not _same_parameter_types(formal, other)
+        and all(param.type is not None for param in other.arguments[:actual.total_arg_count])
+        for registry, actual, formal in call_bindings(ast, trace)
+        if actual.arguments and all(arg.type is not None for arg in actual.arguments)
+        for other in applicable_definitions(registry, actual, formal)
+    )
 
 
 def is_everything_evaluated(ast: ASTNodeManager, trace: Sequence[TraceAct]) -> bool:

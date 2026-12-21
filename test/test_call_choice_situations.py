@@ -23,8 +23,9 @@ from src.types import SupportedProgrammingLanguage
 # - строка - отказ: часть причины, по которой генератор отклоняет фрагмент.
 type Outcome = list[str] | str
 
-# findCorrect не выбрал определение, генератор отклоняет фрагмент без понятной причины.
-NO_DEFINITION = "AmbiguousOrMissingProcedure"
+AMBIGUOUS = "правила тренажёра не позволяют выбрать одно определение"
+NO_DEFINITION = "не подходит ни одно определение"
+VARARGS = "переменное число аргументов (varargs) не поддерживается"
 OBJECT_CLASS_UNKNOWN = "класс объекта в вызове f не виден по коду"
 
 
@@ -279,7 +280,7 @@ SITUATIONS = [
         "java",
         _java("", "f(1);", "static int f(long x) {return 1;} static int f(double x) {return 2;}"),
         ["Main.f(long)"],
-        NO_DEFINITION,
+        AMBIGUOUS,
     ),
     # Ближайший предок: f(A), f(B) с объектом C
     _case(
@@ -333,7 +334,7 @@ SITUATIONS = [
         "java",
         _java("", "f(1);", "static int f(long x) {return 1;} static int f(Integer x) {return 2;}"),
         ["Main.f(long)"],
-        NO_DEFINITION,
+        AMBIGUOUS,
     ),
     _case(
         "unboxing_single-java",
@@ -356,7 +357,7 @@ SITUATIONS = [
             "static int f(Object x) {return 1;} static int f(int x) {return 2;}",
         ),
         ["Main.f(Object)"],
-        NO_DEFINITION,
+        AMBIGUOUS,
     ),
     # Перегрузки примитива и его обёртки
     _case(
@@ -473,8 +474,8 @@ SITUATIONS = [
         "name_hiding_wrong_arity-python",
         "python",
         "class A:\n def f(self, x):\n  return 1\nclass B(A):\n def f(self, x, y):\n  return 2\n"
-        "a: A = B()\nr = a.f(1)\n",
-        [],
+        "a: A = B()\na.f(1, 2)\nr = a.f(1)\n",
+        ["B.f(_, _)"],
         NO_DEFINITION,
     ),
     _case(
@@ -636,14 +637,14 @@ SITUATIONS = [
         "c++",
         "int f(short x) {return 1;} int f(int x) {return 2;}\nchar c = 'a'; int r = f(c);",
         ["f(int)"],
-        NO_DEFINITION,
+        AMBIGUOUS,
     ),
     _case(
         "rank_conversion-cpp",
         "c++",
         "int f(int x) {return 1;} int f(double x) {return 2;}\nchar c = 'a'; int r = f(c);",
         ["f(int)"],
-        NO_DEFINITION,
+        AMBIGUOUS,
     ),
     # Java: этапы выбора перегрузки и varargs
     _case(
@@ -655,15 +656,18 @@ SITUATIONS = [
             "static int f(int x, Object y) {return 1;} static int f(long x, long y) {return 2;}",
         ),
         ["Main.f(long, long)"],
-        NO_DEFINITION,
+        AMBIGUOUS,
     ),
     _case(
         "varargs-java",
         "java",
         _java("", "f(1, 2);", "static int f(int... xs) {return 1;}"),
         ["Main.f(int...)"],
-        NO_DEFINITION,
+        VARARGS,
     ),
+    _case("varargs-cpp", "c++", "int f(int x, ...) {return x;} int r = f(1, 2);", [], VARARGS),
+    _case("varargs-python", "python", "def f(*xs):\n return 1\nf(1)\n", [], VARARGS),
+    _case("kwargs-python", "python", "def f(**xs):\n return 1\nf()\n", [], VARARGS),
 ]
 
 
@@ -707,16 +711,19 @@ def test_trainer_enters_definitions_like_program(
     executes: list[str],
     outcome: Outcome | None,
 ) -> None:
-    actual = _trainer_outcome(tmp_path, language, code)
-    if isinstance(outcome, str):
-        assert isinstance(actual, str) and outcome in actual, actual
-    else:
-        assert actual == (executes if outcome is None else outcome)
-
-    if outcome == NO_DEFINITION:
+    if outcome in (AMBIGUOUS, NO_DEFINITION, VARARGS):
         with caplog.at_level(logging.INFO, logger="src.pipeline"):
             problems = code_snippet_to_problems(
                 code, language=language, mode="full", config=ProblemGenerationConfig(temp_root=tmp_path)
             )
         assert problems == []
-        assert "findCorrect не построил трассу" in caplog.text
+        assert isinstance(outcome, str) and outcome in caplog.text
+        if outcome != VARARGS:
+            assert "вызов " in caplog.text and "AmbiguousOrMissingProcedure" not in caplog.text
+        return
+
+    actual = _trainer_outcome(tmp_path, language, code)
+    if isinstance(outcome, str):
+        assert isinstance(actual, str) and outcome in actual, actual
+    else:
+        assert actual == (executes if outcome is None else outcome)

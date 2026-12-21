@@ -10,7 +10,7 @@ from src.generator.helpers.call_graph import (
     recursive_functions,
 )
 from src.generator.registry import SituationRegistry
-from src.generator.skills import call_bindings
+from src.generator.skills import applicable_definitions, call_bindings
 from src.generator.value_plan import exact_loop_iterations, is_loop
 from src.model.situation import CallSignature, MethodDispatchKind, Type, ValueCategory
 from src.types import CALL_NODE_TYPES
@@ -26,6 +26,10 @@ def fragment_rejections(
     code = registry.code
     reasons: list[str] = []
     for node in code.nodes_cache.values():
+        if node["type"] == "declaration_argument" and (
+            node.get("is_list_unpacking") or node.get("is_dict_unpacking")
+        ):
+            reasons.append(f"{_at(code, node['id'])}переменное число аргументов (varargs) не поддерживается")
         if node["type"] not in CALL_NODE_TYPES:
             continue
         issue = node.get("resolution_issue")
@@ -176,6 +180,14 @@ def definition_choice_rejections(registry: SituationRegistry) -> list[str]:
             f"выбирает {signature_label(expected) if expected else 'другое определение'}"
         )
     return list(dict.fromkeys(reasons))
+
+
+def unresolved_call_reason(registry: SituationRegistry, actual: CallSignature) -> str:
+    """Объяснить отказ findCorrect, не выбирая победителя повторно."""
+    location = f"{_at(registry.code, actual.ast_id)}вызов {signature_label(actual)}"
+    if any(applicable_definitions(registry, actual)):
+        return f"{location}: правила тренажёра не позволяют выбрать одно определение"
+    return f"{location}: не подходит ни одно определение"
 
 
 def signature_label(signature: CallSignature) -> str:

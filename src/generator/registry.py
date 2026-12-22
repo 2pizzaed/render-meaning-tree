@@ -38,6 +38,8 @@ class SituationRegistry(PipelineRegistry):
     code: CodeManager
     rules: list[ConstructDeclaration] = field(default_factory=list)
     constructs: dict[int, Construct] = field(default_factory=dict)
+    # Дополнительные AST ID для поиска без дублирования конструктов при экспорте.
+    construct_aliases: dict[int, Construct] = field(default_factory=dict)
     actions: dict[int, list[Action]] = field(default_factory=dict)
     anonymous_actions: list[Action] = field(default_factory=list)
     trace_acts: list[TraceAct] = field(default_factory=list)
@@ -51,9 +53,6 @@ class SituationRegistry(PipelineRegistry):
     call_signatures: dict[int, CallSignature] = field(default_factory=dict)
     # Причины отказа, обнаруженные при построении ситуации до check_fragment.
     rejection_reasons: list[str] = field(default_factory=list)
-    # Конструкт тела точки входа, поднятый до корня, и AST id, под которыми он ищется.
-    redirected_root: Construct | None = None
-    redirected_root_lookup_ids: set[int] = field(default_factory=set)
     # Порядок появления action при структурном обходе автомата, по id(action).
     action_orders: dict[int, int] = field(default_factory=dict)
     _next_action_order: int = 0
@@ -121,12 +120,7 @@ class SituationRegistry(PipelineRegistry):
         return [action for actions in self.actions.values() for action in actions]
 
     def get_construct_for(self, ast_id: int) -> Construct | None:
-        construct = self.constructs.get(ast_id)
-        if construct is not None:
-            return construct
-        if ast_id in self.redirected_root_lookup_ids:
-            return self.redirected_root
-        return None
+        return self.constructs.get(ast_id) or self.construct_aliases.get(ast_id)
 
     def get_actions_for(self, ast_id: int | None) -> list[Action]:
         if ast_id is None:

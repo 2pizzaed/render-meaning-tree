@@ -602,8 +602,7 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
         body_construct.parent = None
         self._rebind_construct_actions(body_construct)
 
-        self.registry.redirected_root = body_construct
-        self.registry.redirected_root_lookup_ids = {entry_point_path.id, body_id}
+        self.registry.construct_aliases[entry_point_path.id] = body_construct
 
     def _remove_construct_actions(self, construct: Construct) -> None:
         for action in self.registry.get_related_actions(construct):

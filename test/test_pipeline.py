@@ -1022,6 +1022,19 @@ def test_domain_pipeline_fill_actions_materializes_external_noop_outside_program
     assert not pipeline.registry.get_actions_for(15)
 
 
+def test_promoted_entry_body_is_found_by_both_ids_after_clone() -> None:
+    registry = code_snippet_to_registry("int main() { int x = 1; x++; }", language="c++", mode="full")
+    [entry] = registry.code.ast.find_paths_by_type("program_entry_point")
+    clone = registry.clone()
+    for situation in (registry, clone):
+        root = situation.trace_acts[0].action.parent
+        assert entry.id != root.ast_id
+        assert situation.get_construct_for(entry.id) is root
+        assert situation.get_construct_for(root.ast_id) is root
+        assert situation.domain_objects().count(root) == 1
+    assert clone.get_construct_for(entry.id) is not registry.get_construct_for(entry.id)
+
+
 def test_situation_registry_clone_is_independent_situation():
     manager = Mock(language="python")
     pipeline = LearningProblemGeneratorPipeline.from_code(manager)

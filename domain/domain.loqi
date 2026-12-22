@@ -339,8 +339,10 @@ class Type : ASTEntity {
 	obj prop is_abstract: bool ;
 	obj prop is_primitive: bool ;
 
-	rel hasParentType(Type) : partial ;
-	rel inheritedFrom(Type): transitive to hasParentType ;
+	// Прямых родителей может быть несколько, а шкала partial допускает одного.
+	rel hasParentType(Type) ;
+	// Всех предков задают генератор и языковые теги, поскольку transitive требует шкалы.
+	rel inheritedFrom(Type) ;
 	rel hasDescendants(Type) : opposite to inheritedFrom ;
 	rel pointsTo(Type) : {* -> 1} ;
 

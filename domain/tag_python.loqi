@@ -16,6 +16,8 @@ obj type_bool : Type {
 	is_abstract = false ;
 	is_primitive = false ;
 	hasParentType(type_int) ;
+	inheritedFrom(type_int) ;
+	inheritedFrom(type_object) ;
 	implicitlyCastsTo(type_int) ;
 	implicitlyCastsTo(type_float) ;
 	implicitlyCastsTo(type_complex) ;
@@ -28,6 +30,7 @@ obj type_int : Type {
 	is_abstract = false ;
 	is_primitive = false ;
 	hasParentType(type_object) ;
+	inheritedFrom(type_object) ;
 	implicitlyCastsTo(type_float) ;
 	implicitlyCastsTo(type_complex) ;
 	implicitlyCastsTo(type_object) ;
@@ -39,6 +42,7 @@ obj type_float : Type {
 	is_abstract = false ;
 	is_primitive = false ;
 	hasParentType(type_object) ;
+	inheritedFrom(type_object) ;
 	implicitlyCastsTo(type_complex) ;
 	implicitlyCastsTo(type_object) ;
 }
@@ -49,6 +53,7 @@ obj type_complex : Type {
 	is_abstract = false ;
 	is_primitive = false ;
 	hasParentType(type_object) ;
+	inheritedFrom(type_object) ;
 	implicitlyCastsTo(type_object) ;
 }
 
@@ -58,6 +63,7 @@ obj type_string : Type {
 	is_abstract = false ;
 	is_primitive = false ;
 	hasParentType(type_object) ;
+	inheritedFrom(type_object) ;
 	implicitlyCastsTo(type_object) ;
 }
 
@@ -67,5 +73,6 @@ obj type_none : Type {
 	is_abstract = false ;
 	is_primitive = false ;
 	hasParentType(type_object) ;
+	inheritedFrom(type_object) ;
 	implicitlyCastsTo(type_object) ;
 }

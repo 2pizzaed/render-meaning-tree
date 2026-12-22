@@ -9,7 +9,7 @@ from src.generator.serialization import registry_to_loqi
 from src.generator.utilities import code_snippet_to_registry
 from src.model.situation import MethodDispatchKind, TypeKind
 from src.serialization.loqi import LoqiEnumLiteral
-from src.tpg_domain import ReasoningResult, validate_domain_loqi
+from src.tpg_domain import ReasoningResult, query_expression, validate_domain_loqi
 from src.types import SupportedProgrammingLanguage
 from test.playground.app import load_situation
 
@@ -405,6 +405,34 @@ def test_oop_objects_serialize_all_fields_and_argument_chain(tmp_path: Path) -> 
     situation = tmp_path / "situation.loqi"
     situation.write_text(loqi, encoding="utf-8")
     assert validate_domain_loqi(situation, "domain", tag="java")
+
+
+def test_diamond_inheritance_through_builtin_type(tmp_path: Path) -> None:
+    manager = prepare_code(
+        "class A(int): pass\nclass B(A): pass\nclass C(A): pass\nclass D(B, C): pass\n",
+        "python",
+        mode="full",
+    )
+    pipeline = LearningProblemGeneratorPipeline.from_code(manager)
+    pipeline.run_until("generate_types_and_signatures")
+    registry = pipeline.registry
+    serializer, loqi = registry_to_loqi(registry)
+    situation = tmp_path / "situation.loqi"
+    situation.write_text(loqi, encoding="utf-8")
+    a, b, c, d = (serializer.object_name(registry.types[name]) for name in "ABCD")
+    for source, relation, expected in (
+        (d, "hasParentType", {b, c}),
+        (d, "inheritedFrom", {a, b, c, "type_int", "type_object"}),
+        (a, "hasDescendants", {b, c, d}),
+    ):
+        result = query_expression(
+            situation,
+            f"find Type T {{ obj:{source}=>{relation}($T) }}",
+            model_dir="domain",
+            tag="python",
+        )
+        assert result is not None
+        assert set(result.objects) == expected
 
 
 def test_generation_stage_runs_without_reasoning() -> None:

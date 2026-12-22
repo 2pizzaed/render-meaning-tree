@@ -227,6 +227,14 @@ class _TypeSignatureBuilder:
             self._type(_node(declaration.get("type_node")))
         for node in self.nodes:
             self._type(node)
+        # Цепочка предков пользовательского класса может продолжаться в языковом теге.
+        builtins = self.conversions.builtin_types | {
+            t.domain_id: t for t in self.registry.types.values() if t.domain_id is not None
+        }
+        for key, builtin in builtins.items():
+            if builtin.kind is TypeKind.REFERENCE and key != "type_object":
+                parent = "type_int" if key == "type_bool" else "type_object"
+                builtin.parents = [builtins[parent]]
         for declaration in self.declarations.values():
             type_ = self._type(_node(declaration.get("type_node")))
             if type_ is None:

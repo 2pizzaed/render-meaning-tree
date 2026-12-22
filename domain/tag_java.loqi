@@ -114,6 +114,7 @@ obj type_string : Type {
 	is_abstract = false ;
 	is_primitive = false ;
 	hasParentType(type_object) ;
+	inheritedFrom(type_object) ;
 	implicitlyCastsTo(type_object) ;
 }
 
@@ -123,6 +124,7 @@ obj type_boxed_bool : Type {
 	is_abstract = false ;
 	is_primitive = false ;
 	hasParentType(type_object) ;
+	inheritedFrom(type_object) ;
 	implicitlyCastsTo(type_bool) ;
 	implicitlyCastsTo(type_object) ;
 }
@@ -133,6 +135,7 @@ obj type_boxed_byte : Type {
 	is_abstract = false ;
 	is_primitive = false ;
 	hasParentType(type_object) ;
+	inheritedFrom(type_object) ;
 	implicitlyCastsTo(type_byte) ;
 	implicitlyCastsTo(type_short) ;
 	implicitlyCastsTo(type_int) ;
@@ -148,6 +151,7 @@ obj type_boxed_short : Type {
 	is_abstract = false ;
 	is_primitive = false ;
 	hasParentType(type_object) ;
+	inheritedFrom(type_object) ;
 	implicitlyCastsTo(type_short) ;
 	implicitlyCastsTo(type_int) ;
 	implicitlyCastsTo(type_long) ;
@@ -162,6 +166,7 @@ obj type_boxed_char : Type {
 	is_abstract = false ;
 	is_primitive = false ;
 	hasParentType(type_object) ;
+	inheritedFrom(type_object) ;
 	implicitlyCastsTo(type_char) ;
 	implicitlyCastsTo(type_int) ;
 	implicitlyCastsTo(type_long) ;
@@ -176,6 +181,7 @@ obj type_boxed_int : Type {
 	is_abstract = false ;
 	is_primitive = false ;
 	hasParentType(type_object) ;
+	inheritedFrom(type_object) ;
 	implicitlyCastsTo(type_int) ;
 	implicitlyCastsTo(type_long) ;
 	implicitlyCastsTo(type_float) ;
@@ -189,6 +195,7 @@ obj type_boxed_long : Type {
 	is_abstract = false ;
 	is_primitive = false ;
 	hasParentType(type_object) ;
+	inheritedFrom(type_object) ;
 	implicitlyCastsTo(type_long) ;
 	implicitlyCastsTo(type_float) ;
 	implicitlyCastsTo(type_double) ;
@@ -201,6 +208,7 @@ obj type_boxed_float : Type {
 	is_abstract = false ;
 	is_primitive = false ;
 	hasParentType(type_object) ;
+	inheritedFrom(type_object) ;
 	implicitlyCastsTo(type_float) ;
 	implicitlyCastsTo(type_double) ;
 	implicitlyCastsTo(type_object) ;
@@ -212,6 +220,7 @@ obj type_boxed_double : Type {
 	is_abstract = false ;
 	is_primitive = false ;
 	hasParentType(type_object) ;
+	inheritedFrom(type_object) ;
 	implicitlyCastsTo(type_double) ;
 	implicitlyCastsTo(type_object) ;
 }

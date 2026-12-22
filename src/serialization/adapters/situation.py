@@ -55,6 +55,10 @@ class TypeAdapter:
         if obj.is_abstract is not None:
             properties.append(ctx.property("is_abstract", obj.is_abstract))
         links = [ctx.relationship("hasParentType", _type_reference(parent)) for parent in obj.parents]
+        links.extend(
+            ctx.relationship("inheritedFrom", _type_reference(ancestor))
+            for ancestor in obj.with_ancestors()[1:]
+        )
         if obj.kind is TypeKind.POINTER and obj.target_type is not None:
             target = obj.target_type.unqualified or obj.target_type
             links.append(ctx.relationship("pointsTo", _type_reference(target)))

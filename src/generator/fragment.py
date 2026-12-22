@@ -59,7 +59,7 @@ def fragment_rejections(
                 )
     for type_ in registry.types.values():
         if len(type_.parents) > 1:
-            reasons.append(f"у типа {type_.name} несколько прямых предков, текущая модель допускает одного")
+            reasons.append(f"у типа {type_.name} несколько прямых предков, генератор пока поддерживает одного")
     for loop in code.ast.find_paths_by_type("loop", include_subtypes=True):
         node = code.ast.get(loop.id) or {}
         estimate = node.get("iteration_estimate")

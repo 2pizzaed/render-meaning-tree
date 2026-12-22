@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-import copy
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar, Self
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from src.ast_managers import CodeManager
 from src.generator.problems import DEFAULT_SEED
@@ -53,8 +52,6 @@ class SituationRegistry(PipelineRegistry):
     call_signatures: dict[int, CallSignature] = field(default_factory=dict)
     # Причины отказа, обнаруженные при построении ситуации до check_fragment.
     rejection_reasons: list[str] = field(default_factory=list)
-    # Порядок появления action при структурном обходе автомата, по id(action).
-    action_orders: dict[int, int] = field(default_factory=dict)
     _next_action_order: int = 0
     # Генерация задач (см. LearningProblemGeneratorPipeline).
     config: ProblemGenerationConfig | None = None
@@ -70,17 +67,6 @@ class SituationRegistry(PipelineRegistry):
 
     def __post_init__(self) -> None:
         self.variables.setdefault("S", self.trace_state)
-
-    def clone(self) -> Self:
-        memo = self.shared_memo()
-        clone = copy.deepcopy(self, memo)
-        # Ключи action_orders - id(action): у клона это id новых объектов из memo.
-        clone.action_orders = {
-            id(memo[action_id]): order
-            for action_id, order in self.action_orders.items()
-            if action_id in memo
-        }
-        return clone
 
     def hidden_definitions(self, call: CallSignature) -> set[CallSignature]:
         """Определения, скрытые при поиске от начального класса вызова."""
@@ -199,8 +185,9 @@ class SituationRegistry(PipelineRegistry):
                 else self.anonymous_actions
             )
             if not any(action is object for action in actions):
+                object.registration_order = self._next_action_order
+                self._next_action_order += 1
                 actions.append(object)
-            self.remember_action_order(object)
             return
 
         if isinstance(object, TraceAct):
@@ -231,16 +218,8 @@ class SituationRegistry(PipelineRegistry):
             None,
         )
 
-    def remember_action_order(self, action: Action) -> None:
-        """Запомнить порядок появления action при структурном обходе автомата."""
-
-        if id(action) in self.action_orders:
-            return
-        self.action_orders[id(action)] = self._next_action_order
-        self._next_action_order += 1
-
     def action_order(self, action: Action) -> int:
-        return self.action_orders.get(id(action), self._next_action_order)
+        return action.registration_order if action.registration_order >= 0 else self._next_action_order
 
     def _action_order_key(self, action: Action) -> tuple[int, int]:
         # BEGIN/END создаются при Construct.__post_init__, но в цепочке должны

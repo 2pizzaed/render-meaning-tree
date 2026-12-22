@@ -1,4 +1,5 @@
 import textwrap
+from dataclasses import replace
 from unittest.mock import Mock
 
 import pytest
@@ -24,6 +25,7 @@ from src.model.rules import (
 )
 from src.model.situation import Action, Construct, SemanticValue, TraceAct, TraceState
 from src.types import Node
+from test.helpers.trace import TraceBuilder, ast_node
 
 
 def test_non_python_rule_patch_makes_compound_actions_transparent():
@@ -1033,6 +1035,24 @@ def test_promoted_entry_body_is_found_by_both_ids_after_clone() -> None:
         assert situation.get_construct_for(root.ast_id) is root
         assert situation.domain_objects().count(root) == 1
     assert clone.get_construct_for(entry.id) is not registry.get_construct_for(entry.id)
+
+
+def test_registration_order_survives_duplicate_add_and_clone() -> None:
+    builder = TraceBuilder(ast_node(1, "compound_statement"))
+    block = builder.construct(1)
+    first = builder.action(2, block)
+    anonymous = replace(first, ast_id=None)
+    last = replace(first)
+    registry = builder.registry
+    registry.add(anonymous)
+    registry.add(first)
+    registry.add(last)
+
+    assert first == last
+    for situation in (registry, registry.clone()):
+        actions = situation.constructs[1].actions
+        assert [action.ast_id for action in actions] == [1, 2, None, 2, 1]
+        assert [situation.action_order(action) for action in actions] == [0, 2, 3, 4, 1]
 
 
 def test_situation_registry_clone_is_independent_situation():

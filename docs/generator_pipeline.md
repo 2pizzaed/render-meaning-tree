@@ -238,7 +238,7 @@ C++-тег содержит стандартные арифметические 
 
 Модули рассуждателя (`src/helpers/tpg`) не зависят от пакета `src.generator.pipeline`: `SituationRegistry` лежит в `src/generator/registry.py`, сериализация в LOQI (`registry_to_loqi`, `serialize_domain_objects_to_loqi`) — в `src/generator/serialization.py`, конфиг, бюджет и DTO — в `src/generator/problems.py`. Поэтому пакет pipeline может импортировать ветку, которая вызывает рассуждатель.
 
-Декларации правил (`ConstructDeclaration`, `ActionDeclaration`, `TransitionDeclaration`, `EffectDeclaration`) наследуют `SharedDeclaration`: при deepcopy они возвращают себя, и все ветки ссылаются на одни и те же правила. Иначе у клона `Action.rule`, `Construct.rule` и `TraceAct.used_transition` указывали бы на копии деклараций, а не на объекты из `registry.rules`. Тогда отбор использованных правил по идентичности (`_used_rules`) находит 0 правил, и LOQI клона отличается от исходного. `SituationRegistry.action_orders` хранит порядок по `id(action)`, поэтому `clone()` переносит ключи на новые объекты.
+Декларации правил (`ConstructDeclaration`, `ActionDeclaration`, `TransitionDeclaration`, `EffectDeclaration`) наследуют `SharedDeclaration`: при deepcopy они возвращают себя, и все ветки ссылаются на одни и те же правила. Иначе у клона `Action.rule`, `Construct.rule` и `TraceAct.used_transition` указывали бы на копии деклараций, а не на объекты из `registry.rules`. Тогда отбор использованных правил по идентичности (`_used_rules`) находит 0 правил, и LOQI клона отличается от исходного. Номер регистрации хранится в `Action.registration_order` и копируется вместе с действием.
 
 ### Значения условий по умолчанию
 

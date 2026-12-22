@@ -176,6 +176,8 @@ class Action:
     assumed_value: bool | None = None
     # Ручная цепочка из комментария <! … >; в LOQI не сериализуется.
     annotation: ValueAnnotation | None = None
+    # Порядок регистрации в реестре до переноса BEGIN и END на границы цепочки.
+    registration_order: int = field(default=-1, init=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         self.bind_values()

@@ -5,6 +5,7 @@ CtrlFlow_check. The input trace and AST are read without advancing execution.
 """
 
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
 
 from src.ast_managers import ASTNodeManager
 from src.generator.helpers.trace_features import (
@@ -20,8 +21,10 @@ from src.model.rules import EffectDeclaration, InterruptionType, StructureType
 from src.model.situation import (
     CallArgument,
     CallSignature,
+    Construct,
     SemanticValue,
     TraceAct,
+    Type,
     ValueCategory,
 )
 
@@ -352,8 +355,12 @@ def call_bindings(
     ast: ASTNodeManager, trace: Sequence[TraceAct]
 ) -> Iterator[tuple[SituationRegistry, CallSignature, CallSignature]]:
     """Read actual/formal signature pairs from accepted procedure-entry acts."""
+    frames: list[tuple[Construct, Type | None]] = []
     for act in trace:
         procedure = act.action.parent
+        if act.action.rule.role == "END" and frames and frames[-1][0] is procedure:
+            frames.pop()
+            continue
         source = act.unfolded_from
         registry = act.situation
         if (
@@ -370,6 +377,11 @@ def call_bindings(
             None,
         )
         if actual is not None and actual.call is source.parent and formal is not None:
+            if registry.code.language == "python":
+                # У одного self.f() в разных вызовах может быть разный класс объекта.
+                if frames and actual.uses_current_object and actual.object_class is None:
+                    actual = replace(actual, object_class=frames[-1][1])
+                frames.append((procedure, actual.object_class))
             yield registry, actual, formal
 
 

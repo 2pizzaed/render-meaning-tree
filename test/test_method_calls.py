@@ -9,7 +9,11 @@ from src.generator.fragment import fragment_rejections
 from src.generator.helpers.call_graph import call_graph
 from src.generator.registry import SituationRegistry
 from src.generator.serialization import registry_to_loqi
-from src.generator.skills import collect_skills, has_overload_exact_match_preferred
+from src.generator.skills import (
+    call_bindings,
+    collect_skills,
+    has_overload_exact_match_preferred,
+)
 from src.generator.utilities import code_manager_to_registry, code_snippet_to_registry
 from src.helpers.tpg import TraceStep
 from src.helpers.tpg.explanations import (
@@ -524,6 +528,25 @@ def test_find_correct_enters_override_of_object_class(
     assert ("call_ignores_object_class" in skills) == fixed
     if fixed:
         assert "overriding_method_executed" not in skills
+
+
+def test_python_self_hiding_uses_each_call_frame(tmp_path: Path) -> None:
+    registry = code_snippet_to_registry(
+        "class A:\n def f(self):\n  return 1\n def g(self):\n  return self.f()\n"
+        " def h(self):\n  x = A().g()\n  return self.g()\n"
+        "class B:\n def f(self):\n  return 2\nclass D(B, A):\n pass\nx = D().h()\n",
+        language="python", mode="full",
+    )
+    registry.variables["P"] = registry.trace_acts[-1]
+    output = solve_graph_full_reasoning(tmp_path, registry, model_dir="domain")
+    assert output.result.result is True and not output.result.exceptions
+    bindings = call_bindings(registry.code.ast, registry.trace_acts)
+    assert [
+        (actual.lookup_owner, formal.owner) for _, actual, formal in bindings if actual.name == "f"
+    ] == [(registry.types["A"], registry.types["A"]), (registry.types["D"], registry.types["B"])]
+    skills = collect_skills(registry.code.ast, registry.trace_acts)
+    assert "nearer_definition_hides_farther" in skills
+    assert "overriding_method_executed" not in skills
 
 
 def test_unknown_receiver_cannot_select_module_function(tmp_path: Path) -> None:

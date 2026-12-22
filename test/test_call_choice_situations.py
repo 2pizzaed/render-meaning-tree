@@ -268,6 +268,13 @@ SITUATIONS = [
         ["A.f()"],
     ),
     _case(
+        "mro_self-python",
+        "python",
+        "class A:\n def f(self):\n  return 1\n def g(self):\n  return self.f()\n"
+        "class B:\n def f(self):\n  return 2\nclass D(B, A):\n pass\nr = D().g()\ns = A().g()\n",
+        ["A.g()", "B.f()", "A.g()", "A.f()"],
+    ),
+    _case(
         "mro_wrong_arity-python",
         "python",
         "class A:\n def f(self, x):\n  return 1\nclass B:\n def f(self):\n  return 2\n"

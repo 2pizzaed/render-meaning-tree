@@ -156,7 +156,8 @@ def definition_choice_rejections(registry: SituationRegistry) -> list[str]:
 
     MT разрешает вызов в объявление по объявленному типу получателя, а тренажёр входит в
     тело после диспетчеризации. Выбор совпадает, если тело - это объявление или его
-    переопределение. Для квалифицированного вызова требуется выбранное тело.
+    переопределение. Для self в Python учитываем сокрытие по MRO класса объекта.
+    Для квалифицированного вызова требуется выбранное тело.
     """
     code = registry.code
     reasons: list[str] = []
@@ -174,6 +175,16 @@ def definition_choice_rejections(registry: SituationRegistry) -> list[str]:
         if expected is formal:
             continue
         if not node.get("qualifier") and expected in formal.overrides:
+            continue
+        if (
+            code.language == "python"
+            and actual.uses_current_object
+            and actual.declared_owner is None
+            and actual.object_class is not None
+            and expected in formal.hides
+            and expected in registry.hidden_definitions(actual)
+            and formal in applicable_definitions(registry, actual)
+        ):
             continue
         reasons.append(
             f"{_at(code, actual.ast_id)}тренажёр входит в {signature_label(formal)}, а программа "

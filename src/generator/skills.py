@@ -50,6 +50,7 @@ SKILLS: dict[str, int] = {
     "overload_matches_arguments": bit(16),
     "overload_exact_match_preferred": bit(17),
     "nearer_definition_hides_farther": bit(18),
+    "call_ignores_object_class": bit(19),
 }
 # Проверка значения вызова, выбранного в dropdown кнопки step-out.
 CALL_VALUE_SKILL = "call_return_matches_activation"
@@ -74,6 +75,7 @@ ERRORNEOUS_SKILLS: set[str] = {
     "overload_matches_arguments",
     "overload_exact_match_preferred",
     "nearer_definition_hides_farther",
+    "call_ignores_object_class",
 }
 
 
@@ -426,11 +428,29 @@ def has_overriding_method_executed(
 ) -> bool:
     """The bound method overrides an ancestor definition with the same parameters."""
     return any(
-        formal.owner is not None
+        not actual.fixed_dispatch
+        and formal.owner is not None
         and other.owner is not None
-        and other.owner in formal.owner.with_ancestors()
+        and other.owner in formal.owner.with_ancestors()[1:]
         and _same_parameter_types(formal, other)
         for registry, actual, formal in call_bindings(ast, trace)
+        for other in _other_definitions(registry, actual, formal)
+    )
+
+
+def has_call_ignores_object_class(
+    ast: ASTNodeManager, trace: Sequence[TraceAct]
+) -> bool:
+    """A fixed lookup type distinguishes methods with the same parameters."""
+    return any(
+        other.owner is not None
+        and (
+            other.owner in formal.owner.with_ancestors()[1:]
+            or actual.declared_owner in other.owner.with_ancestors()[1:]
+        )
+        and _same_parameter_types(formal, other)
+        for registry, actual, formal in call_bindings(ast, trace)
+        if actual.fixed_dispatch and formal.owner is not None
         for other in _other_definitions(registry, actual, formal)
     )
 
@@ -523,6 +543,7 @@ SKILL_PREDICATES: dict[str, TracePredicate] = {
     "overload_matches_arguments": has_overload_matches_arguments,
     "overload_exact_match_preferred": has_overload_exact_match_preferred,
     "nearer_definition_hides_farther": has_nearer_definition_hides_farther,
+    "call_ignores_object_class": has_call_ignores_object_class,
 }
 
 

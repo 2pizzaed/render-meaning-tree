@@ -359,14 +359,24 @@ _PYTHON_OVERRIDE = (
 )
 
 
+_CPP_VIRTUAL_ONLY_IN_DERIVED = (
+    "struct A { int f() {return 1;} }; struct B : A { virtual int f() {return 2;} };\n"
+    "A* p = new B(); int r = p->f();"
+)
+_JAVA_STATIC = (
+    "class A { static int f() {return 1;} } class B extends A { static int f() {return 2;} } "
+    "class Main { public static void main(String[] args) { B.f(); } }"
+)
+
+
 @pytest.mark.parametrize(
-    ("language", "code", "expected_owner"),
+    ("language", "code", "expected_owner", "dispatch"),
     [
         pytest.param(
             "java",
             "class A { int f() {return 1;} } class B extends A { int f() {return 2;} } "
             "class Main { public static void main(String[] args) { A a = new B(); a.f(); } }",
-            "B",
+            "B", "virtual",
             id="java_override",
         ),
         pytest.param(
@@ -374,7 +384,7 @@ _PYTHON_OVERRIDE = (
             "class A { int f() {return 1;} } class B extends A { int f() {return 2;} } "
             "class C extends B {} "
             "class Main { public static void main(String[] args) { A a = new C(); a.f(); } }",
-            "B",
+            "B", "virtual",
             id="java_inherited_override",
         ),
         pytest.param(
@@ -384,40 +394,44 @@ _PYTHON_OVERRIDE = (
             "  A a = new B(); if (args.length > 0) { a = new A(); } a.f(); } }",
             # Класс объекта по коду не виден: граф входит в метод объявленного типа,
             # генератор задач такие фрагменты отклоняет (check_fragment).
-            "A",
+            "A", "virtual",
             id="java_unknown_class",
         ),
         pytest.param(
             "c++",
             "struct A { virtual int f() {return 1;} }; struct B : A { int f() override {return 2;} };\n"
             "A* p = new B(); int r = p->f();",
-            "B",
+            "B", "virtual",
             id="cpp_virtual",
         ),
         pytest.param(
             "c++",
             "struct A { int f() {return 1;} }; struct B : A { int f() {return 2;} };\n"
             "A* p = new B(); int r = p->f();",
-            "A",
+            "A", "non_virtual",
             id="cpp_non_virtual",
         ),
+        pytest.param(
+            "c++", _CPP_VIRTUAL_ONLY_IN_DERIVED, "A", "non_virtual", id="cpp_virtual_only_in_derived"
+        ),
+        pytest.param("java", _JAVA_STATIC, "B", "static", id="java_static"),
         # Python: MT строит B(...) как создание объекта, класс объекта виден по коду.
         pytest.param(
             "python",
             f"{_PYTHON_OVERRIDE}a = B(1)\nr = a.f()\n",
-            "B",
+            "B", "unknown",
             id="python_unannotated",
         ),
         pytest.param(
             "python",
             f"{_PYTHON_OVERRIDE}a: A = B(1)\nr = a.f()\n",
-            "B",
+            "B", "unknown",
             id="python_declared_base",
         ),
         pytest.param(
             "python",
             f"{_PYTHON_OVERRIDE}r = B(1).f()\n",
-            "B",
+            "B", "unknown",
             id="python_temporary_object",
         ),
         # Явный вызов метода предка выполняет его без диспетчеризации.
@@ -426,7 +440,7 @@ _PYTHON_OVERRIDE = (
             "class A { int f() {return 1;} } "
             "class B extends A { int f() {return 2;} int g() {return super.f();} } "
             "class Main { public static void main(String[] args) { B b = new B(); b.g(); } }",
-            "A",
+            "A", "explicit",
             id="java_super",
         ),
         pytest.param(
@@ -434,19 +448,19 @@ _PYTHON_OVERRIDE = (
             "struct A { virtual int f() {return 1;} };\n"
             "struct B : A { int f() override {return 2;} int g() {return A::f();} };\n"
             "B* b = new B(); int r = b->g();",
-            "A",
+            "A", "explicit",
             id="cpp_base_qualified",
         ),
         pytest.param(
             "python",
             f"{_PYTHON_OVERRIDE} def g(self):\n  return super().f()\nr = B(1).g()\n",
-            "A",
+            "A", "explicit",
             id="python_super",
         ),
     ],
 )
 def test_find_correct_enters_override_of_object_class(
-    tmp_path: Path, language: SupportedProgrammingLanguage, code: str, expected_owner: str
+    tmp_path: Path, language: SupportedProgrammingLanguage, code: str, expected_owner: str, dispatch: str
 ) -> None:
     registry = code_snippet_to_registry(code, language=language, mode="full")
     registry.variables["P"] = registry.trace_acts[-1]
@@ -465,6 +479,13 @@ def test_find_correct_enters_override_of_object_class(
         if act.action.rule.role == "BEGIN" and act.action.parent.ast_id in owners
     ]
     assert entered == [expected_owner]
+    skills = collect_skills(registry.code.ast, registry.trace_acts)
+    [call] = [s for s in registry.call_signatures.values() if s.call and s.name == "f"]
+    assert call.dispatch.value == dispatch
+    fixed = dispatch in {"static", "non_virtual", "explicit"}
+    assert ("call_ignores_object_class" in skills) == fixed
+    if fixed:
+        assert "overriding_method_executed" not in skills
 
 
 def test_unknown_receiver_cannot_select_module_function(tmp_path: Path) -> None:
@@ -817,7 +838,31 @@ _CPP_OVERRIDE = (
         ),
         pytest.param(
             "c++", _CPP_OVERRIDE.replace("{virtual} ", ""), "B", "call_owner_matches",
-            "для объекта типа A", id="cpp_non_virtual_object_class",
+            "поиск метода f начинается с класса A", id="cpp_non_virtual_object_class",
+        ),
+        pytest.param(
+            "c++", _CPP_VIRTUAL_ONLY_IN_DERIVED, "B", "call_owner_matches",
+            "Метод класса B не подходит", id="cpp_virtual_only_in_derived",
+        ),
+        pytest.param(
+            "c++", _CPP_VIRTUAL_ONLY_IN_DERIVED, "A", None,
+            "метод f ищут в классе A", id="cpp_non_virtual_hint",
+        ),
+        pytest.param(
+            "c++", _CPP_OVERRIDE.replace("{virtual}", "virtual").replace("p->f()", "p->A::f()"), "B",
+            "call_owner_matches", "Метод класса B не подходит", id="cpp_explicit",
+        ),
+        pytest.param(
+            "java", _JAVA_STATIC.replace("B.f();", "A a = new B(); a.f();"), "B",
+            "call_owner_matches", "Метод класса B не подходит", id="java_static_through_instance",
+        ),
+        pytest.param(
+            "java", _JAVA_STATIC, "A", "call_owner_preferred",
+            "раньше, чем выбранный метод класса A", id="java_static_ancestor",
+        ),
+        pytest.param(
+            "java", _JAVA_STATIC, "B", None,
+            "метод f ищут в классе B", id="java_static_hint",
         ),
         pytest.param(
             "c++",
@@ -868,13 +913,22 @@ def test_main_checks_override_by_object_class(
     )
     assert not output.result.exceptions
     feedback = serialize_reasoning_result(output.result, language)
-    if diagnostic is None:
-        assert output.result.result is True
+    assert output.result.result is (diagnostic is None)
+    if diagnostic is not None:
+        assert diagnostic in str(output.result.trace)
+    if explained is None:
         assert "overriding_method_executed" in str(feedback["skills"])
         return
-    assert output.result.result is False
-    assert diagnostic in str(output.result.trace)
-    assert explained is not None and explained in str(feedback["localizedExplanations"])
+    texts = feedback["localizedExplanations"]
+    assert isinstance(texts, dict) and explained in str(texts["RU"])
+    if actual.fixed_dispatch and diagnostic != "call_hidden_method":
+        assert "call_ignores_object_class" in str(feedback["skills"])
+        assert "overriding_method_executed" not in str(feedback["skills"])
+        assert "${" not in str(texts)
+        if diagnostic == "call_owner_preferred":
+            assert "before the selected method of class A" in str(texts["EN"])
+        else:
+            assert "object's class does not affect which body runs" in str(texts["EN"])
 
 
 @pytest.mark.parametrize(

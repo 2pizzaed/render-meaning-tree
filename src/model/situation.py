@@ -53,6 +53,7 @@ class MethodDispatchKind(StrEnum):
     STATIC = "static"
     NON_VIRTUAL = "non_virtual"
     VIRTUAL = "virtual"
+    EXPLICIT = "explicit"
 
 
 class ValueCategory(StrEnum):
@@ -117,6 +118,15 @@ class CallSignature:
     # действия receiver, а не через сигнатуру.
     object_class: Type | None = None
     hides: list[CallSignature] = field(default_factory=list)
+
+    @property
+    def fixed_dispatch(self) -> bool:
+        """Для выбора тела достаточно типа, заданного в месте вызова."""
+        return self.declared_owner is not None and self.dispatch in {
+            MethodDispatchKind.EXPLICIT,
+            MethodDispatchKind.STATIC,
+            MethodDispatchKind.NON_VIRTUAL,
+        }
 
     @property
     def lookup_owner(self) -> Type | None:

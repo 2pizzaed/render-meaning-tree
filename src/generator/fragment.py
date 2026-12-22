@@ -98,16 +98,7 @@ def fragment_rejections(
             rejection = _reference_rejection(registry, call)
             if rejection:
                 reasons.append(f"{_at(code, call.ast_id)}вызов {call.name}: {rejection}")
-        if call.object_class is not None:
-            continue
-        node = code.get_node_by_id(call.ast_id) or {}
-        callee, receiver = node.get("function"), node.get("receiver")
-        # A::f(), super.f(), super().f() выполняют определение предка без диспетчеризации.
-        if (
-            node.get("qualifier")
-            or isinstance(callee, dict) and callee.get("type") == "qualified_identifier"
-            or isinstance(receiver, dict) and receiver.get("type") == "super_class_reference"
-        ):
+        if call.object_class is not None or call.fixed_dispatch:
             continue
         if code.language == "python" and not call.missing_receiver_class:
             continue

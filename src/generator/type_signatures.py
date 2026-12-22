@@ -301,11 +301,21 @@ class _TypeSignatureBuilder:
                 for s in self.registry.call_signatures.values()
             ):
                 static_type = None
+            dispatch = MethodDispatchKind.UNKNOWN
+            if node.get("qualifier") or receiver and receiver["type"] == "super_class_reference":
+                dispatch = MethodDispatchKind.EXPLICIT
+            elif static_type is not None and node.get("resolved_declaration_id") is not None:
+                # Из разрешения MT берём только способ вызова. Перегрузку выбирают графы.
+                definition = self.code.program_procedure_definition(node["id"])
+                declaration = _node(definition.get("declaration")) if definition else None
+                if declaration and (formal := self.registry.call_signatures.get(declaration["id"])):
+                    dispatch = formal.dispatch
             # Без типа результата: его знает только уже выбранное объявление,
             # а выбор перегрузки от типа результата не зависит.
             self.registry.call_signatures[node["id"]] = CallSignature(
                 ast_id=node["id"],
                 name=name,
+                dispatch=dispatch,
                 arguments=arguments,
                 declared_owner=static_type,
                 call=construct,

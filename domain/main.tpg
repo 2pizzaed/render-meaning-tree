@@ -1108,14 +1108,27 @@ lambda ownerReachable(actual: CallSignature, formal: CallSignature, R: TraceAct)
             lookupClass(actual, R)=>inheritedFrom(formal->hasOwner)
         ) : not formal=>hasOwner();
 
+lambda dispatchByObject(actual: CallSignature, formal: CallSignature, R: TraceAct) =
+    knownObjectClass(R) and (
+        actual.dispatch == MethodDispatchKind:virtual or
+        actual.dispatch == MethodDispatchKind:unknown and formal.dispatch == MethodDispatchKind:virtual
+    );
+
+lambda fixedDispatch(actual: CallSignature) =
+    actual=>hasDeclaredOwner() and (
+        actual.dispatch == MethodDispatchKind:explicit or
+        actual.dispatch == MethodDispatchKind:static or
+        actual.dispatch == MethodDispatchKind:non_virtual
+    );
+
 // При виртуальном вызове тело выбранного метода может находиться в потомке.
 lambda receiverClass(actual: CallSignature, selected: CallSignature, R: TraceAct) =
-    selected.dispatch == MethodDispatchKind:virtual and knownObjectClass(R) ?
+    dispatchByObject(actual, selected, R) ?
         R->hasValue->hasType : lookupClass(actual, R);
 
 lambda bodyOwnerReachable(actual: CallSignature, selected: CallSignature, R: TraceAct, formal: CallSignature) =
     ownerReachable(actual, formal, R) or
-    selected.dispatch == MethodDispatchKind:virtual and knownObjectClass(R) and formal=>hasOwner() and (
+    dispatchByObject(actual, selected, R) and formal=>hasOwner() and (
         R->hasValue->hasType == formal->hasOwner or
         R->hasValue->hasType=>inheritedFrom(formal->hasOwner)
     );
@@ -1201,6 +1214,14 @@ fragment checkOwnerPreference(actual: CallSignature, formal: CallSignature, R: T
             // Правильное определение не называем: достаточно, что выбранное переопределено.
             var overriddenOwner: Type = formal->hasOwner;
             var receiverType: Type = receiverClass(actual, formal, R);
+            ask (fixedDispatch(actual)) out false else {
+                conclude: error [
+                    id = "call_owner_preferred";
+                    skill = "call_ignores_object_class";
+                    RU.explanation = "Поиск метода ${actual.name} начинается с класса ${receiverType.name}. Метод с теми же параметрами встречается раньше, чем выбранный метод класса ${overriddenOwner.name}.";
+                    EN.explanation = "Lookup for ${actual.name} starts in class ${receiverType.name}. A method with the same parameters is found before the selected method of class ${overriddenOwner.name}.";
+                ];
+            };
             conclude: error [
                 id = "call_owner_preferred";
                 skill = "overriding_method_executed";
@@ -1210,14 +1231,27 @@ fragment checkOwnerPreference(actual: CallSignature, formal: CallSignature, R: T
         }
         false, null -> out;
     };
-    // Выбранное определение само переопределяет метод предка: выбор подтверждается.
+    // Сравниваем с одноимённым методом предка или с методом потомка,
+    // который не участвует в выборе тела при фиксированном типе поиска.
     cycle or (
-        signatureCandidate(actual, $overridden, R) and $overridden=>hasOwner() and
-        formal->hasOwner=>inheritedFrom($overridden->hasOwner) and
-        $overridden.totalArgCount == formal.totalArgCount
-    ) with CallSignature overridden {
-        body -> { `fragment`:exactArgumentsMatch(formal, overridden); }
-        true -> { conclude: correct [skill = "overriding_method_executed";]; }
+        $otherMethod=>hasOwner() and $otherMethod.totalArgCount == formal.totalArgCount and (
+            signatureCandidate(actual, $otherMethod, R) and formal->hasOwner=>inheritedFrom($otherMethod->hasOwner) or
+            fixedDispatch(actual) and $otherMethod=>belongsToProcedureBody() and $otherMethod.name == actual.name and
+            $otherMethod->hasOwner=>inheritedFrom(actual->hasDeclaredOwner)
+        )
+    ) with CallSignature otherMethod {
+        body -> { `fragment`:exactArgumentsMatch(formal, otherMethod); }
+        true -> {
+            ask (fixedDispatch(actual)) out false else {
+                var startClass: Type = actual->hasDeclaredOwner;
+                conclude: correct [
+                    skill = "call_ignores_object_class";
+                    RU.explanation = "Для этого вызова метод ${actual.name} ищут в классе ${startClass.name} и его предках. Класс объекта на выбор тела не влияет.";
+                    EN.explanation = "For this call, the search for ${actual.name} covers class ${startClass.name} and its ancestors. The object's class does not affect which body runs.";
+                ];
+            };
+            conclude: correct [skill = "overriding_method_executed";];
+        }
         false, null -> { conclude: correct; }
     };
 }
@@ -1477,6 +1511,14 @@ fragment checkProcedureBinding() {
                     true -> {
                         var receiverType: Type = receiverClass(callSignature, selectedSignature, receiverAct);
                         var selectedClass: Type = selectedSignature->hasOwner;
+                        ask (fixedDispatch(callSignature) and selectedClass=>inheritedFrom(receiverType)) out false else {
+                            conclude: error [
+                                id = "call_owner_matches";
+                                skill = "call_ignores_object_class";
+                                RU.explanation = "Для этого вызова поиск метода ${callSignature.name} начинается с класса ${receiverType.name}. Класс объекта на выбор тела не влияет. Метод класса ${selectedClass.name} не подходит, потому что поиск не идёт по потомкам.";
+                                EN.explanation = "For this call, lookup for ${callSignature.name} starts in class ${receiverType.name}. The object's class does not affect which body runs. The method in ${selectedClass.name} is ineligible because lookup does not search subclasses.";
+                            ];
+                        };
                         conclude: error [
                             id = "call_owner_matches";
                             skill = "method_found_in_receiver_hierarchy";

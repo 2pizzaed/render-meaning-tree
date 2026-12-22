@@ -90,11 +90,17 @@ fragment exactArgumentsMatch(first: CallSignature, second: CallSignature) {
     conclude: true;
 }
 
+lambda dispatchByObject(actual: CallSignature, formal: CallSignature, R: TraceAct) =
+    knownObjectClass(R) and (
+        actual.dispatch == MethodDispatchKind:virtual or
+        actual.dispatch == MethodDispatchKind:unknown and formal.dispatch == MethodDispatchKind:virtual
+    );
+
 // Входит в тело, которое выполняется для выбранной перегрузки formal: у виртуального
 // метода - ближайшее к классу объекта (акт получателя R) переопределение с теми же
 // параметрами, иначе само определение. Классы перебираются вверх от класса объекта.
-fragment enterExecutedBody(formal: CallSignature, R: TraceAct, definition: ConcreteConstruct) {
-    ask (formal.dispatch == MethodDispatchKind:virtual and knownObjectClass(R)) out true else {
+fragment enterExecutedBody(actual: CallSignature, formal: CallSignature, R: TraceAct, definition: ConcreteConstruct) {
+    ask (dispatchByObject(actual, formal, R)) out true else {
         conclude: null with (definition = formal->belongsToProcedureBody);
     };
     var searchClass: Type = R->hasValue->hasType;
@@ -212,7 +218,7 @@ fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct, rec
             };
         }
         true -> {
-            `fragment`:enterExecutedBody(boundSignature, receiverAct, definition);
+            `fragment`:enterExecutedBody(actualSignature, boundSignature, receiverAct, definition);
         }
         false, null -> {
             // Без точного совпадения выбираем единственное применимое определение
@@ -251,7 +257,7 @@ fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct, rec
                     conclude: true with (boundSignature = compatible);
                 }
                 true -> {
-                    `fragment`:enterExecutedBody(boundSignature, receiverAct, definition);
+                    `fragment`:enterExecutedBody(actualSignature, boundSignature, receiverAct, definition);
                 }
                 false, null -> {
                     conclude: error [exception = true; exceptionName = "AmbiguousOrMissingProcedure";];

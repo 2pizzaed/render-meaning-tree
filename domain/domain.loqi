@@ -102,6 +102,11 @@ enum MethodDispatchKind {
 		RU.localizedNameCases = "вызов|вызова|вызову|вызов|вызовом|вызове" ;
 		EN.localizedName = "virtual method call" ;
 	],
+	explicit [
+		RU.localizedName = "явный вызов метода предка" ;
+		RU.localizedNameCases = "явный вызов|явного вызова|явному вызову|явный вызов|явным вызовом|явном вызове" ;
+		EN.localizedName = "explicit ancestor method call" ;
+	],
 } [
 	RU.localizedName = "способ диспетчеризации вызова" ;
 	RU.localizedNameCases = "способ|способа|способу|способ|способом|способе" ;

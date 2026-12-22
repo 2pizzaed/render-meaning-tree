@@ -212,6 +212,10 @@ class LearningProblemClassificationPipeline(Pipeline[SituationRegistry]):
 
     def _failure_reason(self, error: Exception) -> str:
         if isinstance(error, FindCorrectError) and error.unresolved_call is not None:
+            if error.unknown_receiver:
+                call = error.unresolved_call
+                line = self.registry.code.code_line_number_by_id(call.ast_id)
+                return f"{_line_prefix(line)}вызов {call.name}: не удалось определить класс объекта"
             return unresolved_call_reason(self.registry, error.unresolved_call)
         exhausted = self._exhausted_annotation()
         if exhausted is not None:

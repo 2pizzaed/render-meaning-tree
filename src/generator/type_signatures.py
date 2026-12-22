@@ -141,6 +141,7 @@ class _TypeSignatureBuilder:
             and declaration["type"] in _PROCEDURES
         }
         self.methods: dict[str, dict[_MethodKey, bool]] = {}
+        self.by_prototype: dict[int, CallSignature] = {}
         self.type_declarations: dict[Type, Node] = {}
 
     def _standard_type(self, node: Node) -> tuple[str, str] | None:
@@ -252,6 +253,14 @@ class _TypeSignatureBuilder:
             )
         for declaration in self.procedures:
             self._signature(declaration)
+        # У вынесенного определения C++ связи переопределения находятся на прототипе.
+        for prototype_id, method in self.by_prototype.items():
+            if method.dispatch is MethodDispatchKind.VIRTUAL:
+                method.overrides = [
+                    self.by_prototype[parent]
+                    for parent in sorted(self.code.overridden_declarations(prototype_id))
+                    if parent in self.by_prototype
+                ]
         if self.code.language in {"c++", "python"}:
             # Поиск по имени предшествует проверке числа и типов аргументов.
             definitions = self.registry.call_signatures.values()
@@ -302,13 +311,13 @@ class _TypeSignatureBuilder:
             ):
                 static_type = None
             dispatch = MethodDispatchKind.UNKNOWN
+            resolved = node.get("resolved_declaration_id")
             if node.get("qualifier") or receiver and receiver["type"] == "super_class_reference":
                 dispatch = MethodDispatchKind.EXPLICIT
-            elif static_type is not None and node.get("resolved_declaration_id") is not None:
+            elif static_type is not None and isinstance(resolved, int):
                 # Из разрешения MT берём только способ вызова. Перегрузку выбирают графы.
-                definition = self.code.program_procedure_definition(node["id"])
-                declaration = _node(definition.get("declaration")) if definition else None
-                if declaration and (formal := self.registry.call_signatures.get(declaration["id"])):
+                formal = self.by_prototype.get(resolved) or self.registry.call_signatures.get(resolved)
+                if formal:
                     dispatch = formal.dispatch
             # Без типа результата: его знает только уже выбранное объявление,
             # а выбор перегрузки от типа результата не зависит.
@@ -340,7 +349,7 @@ class _TypeSignatureBuilder:
             for argument in signature.arguments:
                 value = argument.type
                 if value is not None and value.ast_type == "reference_type":
-                    argument.passed_by_explicit_reference = signature.procedure_body is not None
+                    argument.passed_by_explicit_reference = signature.call is None
                     value = value.target_type
                 if value is not None and value.is_const:
                     argument.is_const = True
@@ -447,7 +456,8 @@ class _TypeSignatureBuilder:
             if definition is not None
             else None
         )
-        if procedure_body is None:
+        abstract = declaration["type"] == "method_declaration" and "abstract" in _modifiers(declaration)
+        if procedure_body is None and not abstract:
             return
         owner = self._type(self.code.procedure_owner_type(declaration))
         prototype = next(
@@ -503,8 +513,10 @@ class _TypeSignatureBuilder:
             owner=owner,
             return_type=self._type(_node(declaration.get("return_type"))),
             procedure_body=procedure_body,
+            is_abstract=abstract,
         )
         self.registry.call_signatures[signature.ast_id] = signature
+        self.by_prototype[prototype["id"]] = signature
 
     def _expression_type(self, node: Node | None) -> Type | None:
         """Найти тип аргумента по AST и объявлениям, не подменяя его типом параметра."""

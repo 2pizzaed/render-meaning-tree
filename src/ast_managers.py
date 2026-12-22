@@ -503,6 +503,47 @@ class CodeManager:
         """
         return dict(self._declarations.get("functions", []))  # type: ignore
 
+    def overridden_declarations(self, declaration_id: int) -> set[int]:
+        """Все объявления, которые метод переопределяет прямо или через предков."""
+        found: set[int] = set()
+        pending = [declaration_id]
+        while pending:
+            node = self.get_node_by_id(pending.pop())
+            overridden = node.get("overridden_from_ids") if node else None
+            if isinstance(overridden, list):
+                for parent in overridden:
+                    if isinstance(parent, int) and parent not in found:
+                        found.add(parent)
+                        pending.append(parent)
+        return found
+
+    def calls_program_procedure(self, call_id: int) -> bool:
+        """Есть ли локальное тело, включая реализацию абстрактного метода."""
+        call = self.get_node_by_id(call_id)
+        resolved = call.get("resolved_declaration_id") if call else None
+        if not isinstance(resolved, int):
+            return self.program_procedure_definition(call_id) is not None
+        declaration = self.get_node_by_id(resolved)
+        if declaration is None:
+            return False
+        # У C++ прототип и определение могут быть разными узлами.
+        local = {
+            self.procedure_key(cast(Node, declared))
+            for node in self.nodes_cache.values()
+            if node["type"] in {"function_definition", "method_definition"}
+            and isinstance(node.get("body"), dict)
+            and isinstance(declared := node.get("declaration"), dict)
+        }
+        if self.procedure_key(declaration) in local:
+            return True
+        modifiers = declaration.get("modifiers")
+        return isinstance(modifiers, list) and "abstract" in modifiers and any(
+            method["type"] == "method_declaration"
+            and resolved in self.overridden_declarations(method["id"])
+            and self.procedure_key(method) in local
+            for method in self.nodes_cache.values()
+        )
+
     def program_procedure_definition(self, call_id: int) -> Node | None:
         """Найти доступное в текущем AST тело вызываемой функции или метода."""
         path = self.ast.get_path(call_id)
@@ -716,7 +757,7 @@ class CodeManager:
     def receiver_object_type(self, call: Node) -> Node | None:
         """Тип объекта, одинаковый при всех выполнениях вызова, если он известен."""
         receiver = self.call_receiver(call)
-        if call.get("qualifier") or receiver is None:
+        if receiver is None:
             return None
         if receiver.get("type") == "object_new_expression":
             target = receiver.get("target_type")
@@ -724,15 +765,16 @@ class CodeManager:
         receiver_id = receiver.get("id")
         if receiver.get("type") != "identifier" or not isinstance(receiver_id, int):
             return None
+        if self.language == "c++":
+            # У объекта по значению класс задаёт объявление. real_type описывает инициализатор.
+            declared = self.expression_type_node(receiver_id)
+            if declared and declared["type"] not in {"pointer_type", "reference_type", "unknown_type"}:
+                return declared
         declarator = self.variable_declarator(receiver_id)
         if declarator and declarator.get("is_effectively_constant"):
             real_type = declarator.get("real_type")
             if isinstance(real_type, dict):
                 return cast(Node, real_type)
-        if self.language == "c++":
-            declared = self.expression_type_node(receiver_id)
-            if declared and declared["type"] not in {"pointer_type", "reference_type"}:
-                return declared
         return None
 
     def method_lookup_type(self, call: Node) -> Node | None:

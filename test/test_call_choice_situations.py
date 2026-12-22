@@ -27,6 +27,7 @@ AMBIGUOUS = "правила тренажёра не позволяют выбр�
 NO_DEFINITION = "не подходит ни одно определение"
 VARARGS = "переменное число аргументов (varargs) не поддерживается"
 OBJECT_CLASS_UNKNOWN = "класс объекта в вызове f не виден по коду"
+UNKNOWN_FRAME_RECEIVER = "вызов f: не удалось определить класс объекта"
 
 
 def _java(classes: str, body: str, statics: str = "") -> str:
@@ -184,7 +185,6 @@ SITUATIONS = [
             "B b = new B(); b.g();",
         ),
         ["A.g()", "B.f()"],
-        OBJECT_CLASS_UNKNOWN,
     ),
     _case(
         "base_calls_override-cpp",
@@ -192,7 +192,6 @@ SITUATIONS = [
         "struct A { virtual int f() {return 1;} int g() { return f(); } };\n"
         "struct B : A { int f() override {return 2;} };\nB* b = new B(); int r = b->g();",
         ["A.g()", "B.f()"],
-        OBJECT_CLASS_UNKNOWN,
     ),
     _case(
         "base_calls_override-python",
@@ -200,7 +199,55 @@ SITUATIONS = [
         "class A:\n def f(self):\n  return 1\n def g(self):\n  return self.f()\n"
         "class B(A):\n def f(self):\n  return 2\nb = B()\nr = b.g()\n",
         ["A.g()", "B.f()"],
+    ),
+    _case(
+        "base_calls_override_twice-java",
+        "java",
+        _java(
+            "abstract class A { abstract int f(); int g() { return h(); } "
+            "int h() { return this.f(); } } "
+            "class B extends A { int f() { return 2; } } "
+            "class C extends A { int f() { return 3; } }",
+            "A b = new B(); A c = new C(); b.g(); c.g();",
+        ),
+        ["A.g()", "A.h()", "B.f()", "A.g()", "A.h()", "C.f()"],
+    ),
+    _case(
+        "base_calls_override_qualified-cpp",
+        "c++",
+        "struct A { virtual int f() {return 1;} int g() { return this->f(); } };\n"
+        "struct B : A { int f() override {return 2;} };\nB b; int r = b.A::g();",
+        ["A.g()", "B.f()"],
+    ),
+    _case(
+        "base_calls_override_by_value-cpp",
+        "c++",
+        "struct A { virtual int f() {return 1;} int g() { return f(); } };\n"
+        "struct B : A { int f() override {return 2;} };\nB b; A a = b; int r = a.g();",
+        ["A.g()", "A.f()"],
+    ),
+    _case(
+        "base_calls_other-java",
+        "java",
+        _java(
+            "class A { int f() {return 1;} int g(A other) { return other.f(); } } "
+            "class B extends A { int f() {return 2;} }",
+            "B b = new B(); A a = new A(); b.g(a);",
+        ),
+        ["A.g(A)", "A.f()"],
         OBJECT_CLASS_UNKNOWN,
+    ),
+    _case(
+        "base_calls_override_unknown-java",
+        "java",
+        _java(
+            "class A { int f() {return 1;} int g() { return f(); } } "
+            "class B extends A { int f() {return 2;} }",
+            "run(new B());",
+            "static int run(A a) { return a.g(); }",
+        ),
+        ["Main.run(A)", "A.g()", "B.f()"],
+        UNKNOWN_FRAME_RECEIVER,
     ),
     # Абстрактный метод
     _case(
@@ -211,7 +258,6 @@ SITUATIONS = [
             "A a = new B(); a.f();",
         ),
         ["B.f()"],
-        [],
     ),
     _case(
         "abstract-cpp",
@@ -219,7 +265,13 @@ SITUATIONS = [
         "struct A { virtual int f() = 0; }; struct B : A { int f() override {return 2;} };\n"
         "A* a = new B(); int r = a->f();",
         ["B.f()"],
-        [],
+    ),
+    _case(
+        "abstract_out_of_class-cpp",
+        "c++",
+        "struct A { virtual int f() = 0; }; struct B : A { int f() override; };\n"
+        "int B::f() {return 2;}\nA* a = new B(); int r = a->f();",
+        ["B.f()"],
     ),
     _case(
         "abstract-python",
@@ -711,7 +763,7 @@ def test_trainer_enters_definitions_like_program(
     executes: list[str],
     outcome: Outcome | None,
 ) -> None:
-    if outcome in (AMBIGUOUS, NO_DEFINITION, VARARGS):
+    if outcome in (AMBIGUOUS, NO_DEFINITION, VARARGS, UNKNOWN_FRAME_RECEIVER):
         with caplog.at_level(logging.INFO, logger="src.pipeline"):
             problems = code_snippet_to_problems(
                 code, language=language, mode="full", config=ProblemGenerationConfig(temp_root=tmp_path)

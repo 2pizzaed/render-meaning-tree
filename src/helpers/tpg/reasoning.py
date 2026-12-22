@@ -49,7 +49,9 @@ class FindCorrectError(RuntimeError):
     def __init__(self, output: PipelineReasoningOutput) -> None:
         super().__init__(f"findCorrect solve failed: {output.result}")
         self.unresolved_call: CallSignature | None = None
-        if not any(e.exception_name == "AmbiguousOrMissingProcedure" for e in output.result.exceptions):
+        names = {e.exception_name for e in output.result.exceptions}
+        self.unknown_receiver = "UnknownReceiverClass" in names
+        if not self.unknown_receiver and "AmbiguousOrMissingProcedure" not in names:
             return
         variable = output.result.variable_objects.get("actualSignature")
         if isinstance(variable, dict):

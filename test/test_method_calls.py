@@ -187,6 +187,20 @@ def test_method_without_known_receiver_body_has_no_call_construct_or_buttons(
     ]
 
 
+def test_abstract_call_has_buttons_and_only_concrete_targets() -> None:
+    registry = code_snippet_to_registry(
+        "abstract class A { abstract int f(); } class B extends A { int f() {return 2;} } "
+        "class Main { public static void main(String[] args) { A a = new B(); a.f(); } }",
+        language="java",
+        mode="full",
+    )
+    [actual] = [s for s in registry.call_signatures.values() if s.call]
+    buttons = extract_buttons_from_context(prepare_html_context(registry.code))
+    assert {b["type"] for b in buttons if b["node_id"] == actual.ast_id} >= {"step-into", "step-out"}
+    [implementation] = [s for s in registry.call_signatures.values() if s.overrides]
+    assert [site.callee for site in call_graph(registry)] == [implementation.procedure_body]
+
+
 def test_inherited_and_static_method_owners() -> None:
     registry = code_snippet_to_registry(
         "class A { int f(int x) {return x;} static int s(int x) {return x;} } "
@@ -825,6 +839,24 @@ _CPP_OVERRIDE = (
     [
         pytest.param("java", _JAVA_OVERRIDE, "B", None, None, id="java_object_class"),
         pytest.param(
+            "java",
+            _JAVA_OVERRIDE.replace(
+                "class A { int f() {return 1;} }", "abstract class A { abstract int f(); }"
+            ),
+            "B", None, None, id="java_abstract",
+        ),
+        pytest.param(
+            "c++", _CPP_OVERRIDE.replace("{virtual} int f() {return 1;}", "virtual int f() = 0;"),
+            "B", None, None, id="cpp_abstract",
+        ),
+        pytest.param(
+            "java",
+            _JAVA_OVERRIDE.replace("class A {", "class A { int g() {return f();}").replace(
+                "a.f();", "a.g();"
+            ),
+            "A", "call_owner_preferred", "для того же объекта класса B", id="java_implicit_this",
+        ),
+        pytest.param(
             "java", _JAVA_OVERRIDE, "A", "call_owner_preferred",
             "Для объекта типа B выполняется", id="java_declared_type",
         ),
@@ -890,7 +922,7 @@ def test_main_checks_override_by_object_class(
     explained: str | None,
 ) -> None:
     registry = code_snippet_to_registry(code, language=language, mode="full")
-    actual = next(s for s in registry.call_signatures.values() if s.call is not None)
+    actual = next(s for s in registry.call_signatures.values() if s.call and s.name == "f")
     [selected] = [
         s
         for s in registry.call_signatures.values()
@@ -916,15 +948,19 @@ def test_main_checks_override_by_object_class(
     assert output.result.result is (diagnostic is None)
     if diagnostic is not None:
         assert diagnostic in str(output.result.trace)
+    texts = feedback["localizedExplanations"]
+    assert isinstance(texts, dict) and "${" not in str(texts)
     if explained is None:
         assert "overriding_method_executed" in str(feedback["skills"])
+        assert "Объект относится к классу B" in str(texts["RU"])
+        assert "implementation of method f" in str(texts["EN"])
         return
-    texts = feedback["localizedExplanations"]
-    assert isinstance(texts, dict) and explained in str(texts["RU"])
+    assert explained in str(texts["RU"])
+    if actual.uses_current_object and diagnostic == "call_owner_preferred":
+        assert "same object of class B" in str(texts["EN"])
     if actual.fixed_dispatch and diagnostic != "call_hidden_method":
         assert "call_ignores_object_class" in str(feedback["skills"])
         assert "overriding_method_executed" not in str(feedback["skills"])
-        assert "${" not in str(texts)
         if diagnostic == "call_owner_preferred":
             assert "before the selected method of class A" in str(texts["EN"])
         else:

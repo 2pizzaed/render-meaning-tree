@@ -376,12 +376,14 @@ class CallArgument {
 class CallSignature {
 	obj prop name : string ;
 	obj prop dispatch: MethodDispatchKind ; // unknown, если способ вызова ещё не установлен
+	obj prop is_abstract: bool ;
 	obj prop requiredArgCount: int ;
 	obj prop totalArgCount: int ; // на случай аргументов по умолчанию
 
 	rel hasOwner(Type): {* -> 1} ; // класс объявления метода
 	rel hasDeclaredOwner(Type): {* -> 1} ; // объявленный тип получателя, ограничивающий поиск метода
 	rel hides(CallSignature) ;
+	rel overrides(CallSignature) ;
 
 	rel hasReturnType(Type) : {* -> 1} ;
 	rel hasArguments(CallArgument): {* -> 1} ; // начало связного списка

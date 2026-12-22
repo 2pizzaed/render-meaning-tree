@@ -396,7 +396,7 @@ def _other_definitions(
         other
         for other in registry.call_signatures.values()
         if other is not formal
-        and other.procedure_body is not None
+        and other.call is None
         and other.name == actual.name
         and other not in hidden
     )
@@ -426,13 +426,10 @@ def has_nearer_definition_hides_farther(
 def has_overriding_method_executed(
     ast: ASTNodeManager, trace: Sequence[TraceAct]
 ) -> bool:
-    """The bound method overrides an ancestor definition with the same parameters."""
+    """The executed method overrides a visible declaration."""
     return any(
         not actual.fixed_dispatch
-        and formal.owner is not None
-        and other.owner is not None
-        and other.owner in formal.owner.with_ancestors()[1:]
-        and _same_parameter_types(formal, other)
+        and other in formal.overrides
         for registry, actual, formal in call_bindings(ast, trace)
         for other in _other_definitions(registry, actual, formal)
     )

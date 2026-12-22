@@ -282,6 +282,8 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
         call = self.code.get_node_by_id(call_id)
         if call is None or call["type"] not in CALL_NODE_TYPES:
             return False
+        if isinstance(call.get("resolved_declaration_id"), int):
+            return self.code.calls_program_procedure(call_id)
         callee = call.get("method_name") or call.get("function")
         if isinstance(callee, dict) and callee.get("type") == "qualified_identifier":
             callee = callee.get("member")
@@ -293,14 +295,6 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
             and isinstance(declaration := node.get("declaration"), dict)
             and declaration.get("type") in {"function_declaration", "method_declaration"}
         ]
-        # Сохранённый в AST прототип внешней процедуры не делает её тело локальным.
-        resolved_id = call.get("resolved_declaration_id")
-        resolved = self.code.get_node_by_id(resolved_id) if isinstance(resolved_id, int) else None
-        if resolved is not None and not any(
-            self.code.procedure_key(declaration) == self.code.procedure_key(resolved)
-            for declaration in definitions
-        ):
-            return False
         receiver = self.code.method_lookup_type(call)
         owners = self.code.type_ancestor_names(receiver) if receiver is not None else set()
         for declaration in definitions:
@@ -383,6 +377,10 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
         action_decl: ActionDeclaration,
         previous_path: JSONPath | None,
     ) -> tuple[Node | None, JSONPath | None]:
+        if action_decl.role == "receiver":
+            receiver = self.code.call_receiver(construct.ast_node)
+            if receiver and receiver["type"] in {"self_reference", "super_class_reference"}:
+                return receiver, None
         if not action_decl.identification:
             return self._lookup_node_without_identification(
                 construct, action_decl, previous_path

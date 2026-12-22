@@ -4,6 +4,14 @@ lambda callSignatureOf(call: ConcreteConstruct) = find CallSignature actual {
     $actual=>belongsToCall(call)
 };
 
+// У вызова метода без получателя, а также через this, self или super объект тот же.
+lambda usesCurrentObject(actual: CallSignature, R: TraceAct) =
+    actual.dispatch != MethodDispatchKind:static and (
+        R->hasAction->derivedFrom.role == "receiver" ?
+            R->hasAction.ast_type == "self_reference" or R->hasAction.ast_type == "super_class_reference" :
+            actual=>hasDeclaredOwner()
+    );
+
 // Класс объекта известен по значению получателя именно в этом выполнении.
 lambda knownObjectClass(R: TraceAct) =
     R->hasAction->derivedFrom.role == "receiver" and R=>hasValue() and R->hasValue=>hasType();
@@ -27,7 +35,7 @@ lambda hiddenFor(actual: CallSignature, formal: CallSignature, R: TraceAct) =
     forAny CallSignature nearer { $nearer=>hides(formal) and ownerReachable(actual, $nearer, R) };
 
 lambda signatureCandidate(actual: CallSignature, formal: CallSignature, R: TraceAct) =
-    formal=>belongsToProcedureBody() and
+    (formal=>belongsToProcedureBody() or formal.is_abstract) and
     actual.name == formal.name and
     actual.totalArgCount >= formal.requiredArgCount and
     actual.totalArgCount <= formal.totalArgCount and
@@ -90,43 +98,36 @@ fragment exactArgumentsMatch(first: CallSignature, second: CallSignature) {
     conclude: true;
 }
 
-lambda dispatchByObject(actual: CallSignature, formal: CallSignature, R: TraceAct) =
-    knownObjectClass(R) and (
-        actual.dispatch == MethodDispatchKind:virtual or
-        actual.dispatch == MethodDispatchKind:unknown and formal.dispatch == MethodDispatchKind:virtual
-    );
+lambda virtualCall(actual: CallSignature, formal: CallSignature) =
+    actual.dispatch == MethodDispatchKind:virtual or
+    actual.dispatch == MethodDispatchKind:unknown and formal.dispatch == MethodDispatchKind:virtual;
 
-// Входит в тело, которое выполняется для выбранной перегрузки formal: у виртуального
-// метода - ближайшее к классу объекта (акт получателя R) переопределение с теми же
-// параметрами, иначе само определение. Классы перебираются вверх от класса объекта.
+// Перегрузка уже выбрана. Из её реализаций нужна ближайшая к классу объекта.
 fragment enterExecutedBody(actual: CallSignature, formal: CallSignature, R: TraceAct, definition: ConcreteConstruct) {
-    ask (dispatchByObject(actual, formal, R)) out true else {
+    ask (virtualCall(actual, formal) and knownObjectClass(R)) out true else {
+        // Если получатель взят из внешнего кадра, check_fragment не мог проверить его класс.
+        ask (R != L and virtualCall(actual, formal) and
+             forAny CallSignature derived { $derived=>overrides(formal) }) out false else {
+            conclude: error [exception = true; exceptionName = "UnknownReceiverClass";];
+        };
+        ask (formal.is_abstract) out false else {
+            conclude: error [exception = true; exceptionName = "AmbiguousOrMissingProcedure";];
+        };
         conclude: null with (definition = formal->belongsToProcedureBody);
     };
-    var searchClass: Type = R->hasValue->hasType;
-    while (searchClass != formal->hasOwner and searchClass=>inheritedFrom(formal->hasOwner)) {
-        body -> {
-            cycle or (
-                $overriding=>belongsToProcedureBody() and $overriding.name == formal.name and
-                $overriding=>hasOwner() and $overriding->hasOwner == searchClass and
-                $overriding.totalArgCount == formal.totalArgCount
-            ) with CallSignature overriding {
-                body -> {
-                    `fragment`:exactArgumentsMatch(formal, overriding) {
-                        true -> { conclude: true with (definition = overriding->belongsToProcedureBody); }
-                        false -> { conclude: false; }
-                    };
-                }
-                true -> { conclude: true; }
-                false, null -> {
-                    eval(searchClass = searchClass->hasParentType);
-                    conclude: null;
-                }
-            };
-        }
-        true, false -> { conclude: null; }
-        null -> { conclude: null with (definition = formal->belongsToProcedureBody); }
+    var objectClass: Type = R->hasValue->hasType;
+    var implementation: CallSignature = findExtreme nearest [
+        $nearest == $method or $nearest=>overrides($method)
+    ] among CallSignature method {
+        ($method == formal or $method=>overrides(formal)) and
+        ($method->hasOwner == objectClass or objectClass=>inheritedFrom($method->hasOwner))
+    } out true else {
+        conclude: error [exception = true; exceptionName = "AmbiguousOrMissingProcedure";];
     };
+    ask (implementation.is_abstract) out false else {
+        conclude: error [exception = true; exceptionName = "AmbiguousOrMissingProcedure";];
+    };
+    conclude: null with (definition = implementation->belongsToProcedureBody);
 }
 
 // Унаследованный метод уступает применимому определению с теми же параметрами
@@ -198,10 +199,24 @@ fragment moreSpecific(arg: CallArgument, preferred: CallArgument, other: CallArg
 
 // Сначала точное совпадение, затем приоритет по наследованию.
 // mutex требует единственного подходящего определения, а не первого в файле.
-// receiverAct — последний акт трассы перед входом в тело.
-fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct, receiverAct: TraceAct) {
+fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct, lastAct: TraceAct) {
     var actualSignature: CallSignature = callSignatureOf(call) out true else {
         conclude: error [exception = true; exceptionName = "MissingCallSignature";];
+    };
+    var receiverAct: TraceAct = lastAct;
+    var sourceCall: CallSignature = actualSignature;
+    while (usesCurrentObject(sourceCall, receiverAct) and receiverAct->inFrame->hasAction->derivedFrom.role == "func") {
+        body -> {
+            var enclosingCall: CallSignature = find CallSignature outer {
+                $outer=>belongsToCall(receiverAct->inFrame->hasAction->belongsTo)
+            };
+            eval({
+                sourceCall = enclosingCall;
+                receiverAct = receiverAct->inFrame->directlyAfterOf;
+            });
+            conclude: null;
+        }
+        null -> out;
     };
     ask (hasReceiver(actualSignature, receiverAct) and not actualSignature=>hasDeclaredOwner() and not knownObjectClass(receiverAct)) out false else {
         conclude: error [exception = true; exceptionName = "UnknownReceiverClass";];

@@ -119,10 +119,12 @@ class CallSignatureAdapter:
             if target is not None:
                 relationships.append(ctx.relationship(name, target))
         relationships.extend(ctx.relationship("hides", hidden) for hidden in obj.hides)
+        relationships.extend(ctx.relationship("overrides", base) for base in obj.overrides)
         return LoqiObjectSpec(
             properties=(
                 ctx.property("name", obj.name),
                 ctx.property("dispatch", obj.dispatch),
+                ctx.property("is_abstract", obj.is_abstract),
                 ctx.property("requiredArgCount", obj.required_arg_count),
                 ctx.property("totalArgCount", obj.total_arg_count),
             ),

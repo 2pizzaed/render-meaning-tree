@@ -1090,6 +1090,14 @@ fragment checkLevel(C: ConcreteConstruct) {
 //    V — значение, которое студент выбрал вместе с A (вызов, из которого он возвращается);
 //        без выбора — NoValue.
 // ---------------------------------------------------------------------------
+// У вызова метода без получателя, а также через this, self или super объект тот же.
+lambda usesCurrentObject(actual: CallSignature, R: TraceAct) =
+    actual.dispatch != MethodDispatchKind:static and (
+        R->hasAction->derivedFrom.role == "receiver" ?
+            R->hasAction.ast_type == "self_reference" or R->hasAction.ast_type == "super_class_reference" :
+            actual=>hasDeclaredOwner()
+    );
+
 // Класс объекта известен по значению получателя именно в этом выполнении.
 lambda knownObjectClass(R: TraceAct) =
     R->hasAction->derivedFrom.role == "receiver" and R=>hasValue() and R->hasValue=>hasType();
@@ -1138,7 +1146,7 @@ lambda hiddenFor(actual: CallSignature, formal: CallSignature, R: TraceAct) =
     forAny CallSignature nearer { $nearer=>hides(formal) and ownerReachable(actual, $nearer, R) };
 
 lambda signatureCandidate(actual: CallSignature, formal: CallSignature, R: TraceAct) =
-    formal=>belongsToProcedureBody() and
+    (formal=>belongsToProcedureBody() or formal.is_abstract) and
     actual.name == formal.name and
     actual.totalArgCount >= formal.requiredArgCount and
     actual.totalArgCount <= formal.totalArgCount and
@@ -1204,7 +1212,8 @@ fragment checkOwnerPreference(actual: CallSignature, formal: CallSignature, R: T
     ask (formal=>hasOwner() and hasReceiver(actual, R)) out true else { conclude: correct; };
     // Ошибка: метод с теми же параметрами переопределён в классе, ближе к классу поиска.
     cycle or (
-        $overriding=>belongsToProcedureBody() and $overriding.name == actual.name and
+        ($overriding=>belongsToProcedureBody() or $overriding.is_abstract) and $overriding.name == actual.name and
+        (not dispatchByObject(actual, formal, R) or $overriding=>overrides(formal)) and
         bodyOwnerReachable(actual, formal, R, $overriding) and $overriding=>hasOwner() and
         $overriding->hasOwner=>inheritedFrom(formal->hasOwner) and
         $overriding.totalArgCount == formal.totalArgCount
@@ -1220,6 +1229,14 @@ fragment checkOwnerPreference(actual: CallSignature, formal: CallSignature, R: T
                     skill = "call_ignores_object_class";
                     RU.explanation = "Поиск метода ${actual.name} начинается с класса ${receiverType.name}. Метод с теми же параметрами встречается раньше, чем выбранный метод класса ${overriddenOwner.name}.";
                     EN.explanation = "Lookup for ${actual.name} starts in class ${receiverType.name}. A method with the same parameters is found before the selected method of class ${overriddenOwner.name}.";
+                ];
+            };
+            ask (usesCurrentObject(actual, P->inFrame->directlyAfterOf) and knownObjectClass(R)) out false else {
+                conclude: error [
+                    id = "call_owner_preferred";
+                    skill = "overriding_method_executed";
+                    RU.explanation = "Метод ${actual.name} вызывается для того же объекта класса ${receiverType.name}, что и внешний метод. Выбранный метод класса ${overriddenOwner.name} переопределён ближе к классу ${receiverType.name}.";
+                    EN.explanation = "Method ${actual.name} is called on the same object of class ${receiverType.name} as the enclosing method. The selected method of class ${overriddenOwner.name} is overridden closer to class ${receiverType.name}.";
                 ];
             };
             conclude: error [
@@ -1250,7 +1267,14 @@ fragment checkOwnerPreference(actual: CallSignature, formal: CallSignature, R: T
                     EN.explanation = "For this call, the search for ${actual.name} covers class ${startClass.name} and its ancestors. The object's class does not affect which body runs.";
                 ];
             };
-            conclude: correct [skill = "overriding_method_executed";];
+            ask (knownObjectClass(R)) out true else { conclude: correct; };
+            var objectType: Type = R->hasValue->hasType;
+            var implementationClass: Type = formal->hasOwner;
+            conclude: correct [
+                skill = "overriding_method_executed";
+                RU.explanation = "Объект относится к классу ${objectType.name}. При поиске от этого класса к предкам первая реализация метода ${actual.name} с выбранными параметрами находится в классе ${implementationClass.name}.";
+                EN.explanation = "The object belongs to class ${objectType.name}. Starting in this class and moving up to its ancestors, the first implementation of method ${actual.name} with the selected parameters is in class ${implementationClass.name}.";
+            ];
         }
         false, null -> { conclude: correct; }
     };
@@ -1451,7 +1475,7 @@ fragment confirmDefinitionChoice(actual: CallSignature, formal: CallSignature, R
         };
         overload -> {
             cycle and (
-                $sameName != formal and $sameName=>belongsToProcedureBody() and
+                $sameName != formal and ($sameName=>belongsToProcedureBody() or $sameName.is_abstract) and
                 $sameName.name == actual.name and ownerReachable(actual, $sameName, R) and
                 not hiddenFor(actual, $sameName, R)
             ) with CallSignature sameName {
@@ -1484,6 +1508,20 @@ fragment checkProcedureBinding() {
     var callSignature: CallSignature = find CallSignature actual {
         $actual=>belongsToCall(P->inFrame->hasAction->belongsTo)
     } out true else { conclude: null; };
+    var sourceCall: CallSignature = callSignature;
+    while (usesCurrentObject(sourceCall, receiverAct) and receiverAct->inFrame->hasAction->derivedFrom.role == "func") {
+        body -> {
+            var enclosingCall: CallSignature = find CallSignature outer {
+                $outer=>belongsToCall(receiverAct->inFrame->hasAction->belongsTo)
+            };
+            eval({
+                sourceCall = enclosingCall;
+                receiverAct = receiverAct->inFrame->directlyAfterOf;
+            });
+            conclude: null;
+        }
+        null -> out;
+    };
     ask (hasReceiver(callSignature, receiverAct) and not callSignature=>hasDeclaredOwner() and not knownObjectClass(receiverAct)) out false else {
         conclude: error [exception = true; exceptionName = "UnknownReceiverClass";];
     };

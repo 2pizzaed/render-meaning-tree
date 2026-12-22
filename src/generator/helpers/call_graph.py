@@ -28,14 +28,26 @@ def call_graph(registry: SituationRegistry) -> list[CallSite]:
     sites: list[CallSite] = []
     signatures = list(registry.call_signatures.values())
     for actual in signatures:
-        if actual.call is None or actual.missing_receiver_class:
+        if actual.call is None or (actual.missing_receiver_class and not actual.uses_current_object):
             continue
         owner = actual.lookup_owner
         owners = owner.with_ancestors() if owner is not None else [None]
         hidden = registry.hidden_definitions(actual)
+        visible = {
+            s for s in signatures
+            if s.call is None and s.name == actual.name and s.owner in owners and s not in hidden
+        }
         for formal in signatures:
             body = formal.procedure_body
-            if body is None or formal.name != actual.name or formal.owner not in owners or formal in hidden:
+            if body is None or formal.name != actual.name:
+                continue
+            if actual.missing_receiver_class:
+                # Для self в Python класс станет известен только в кадре вызова.
+                if formal.owner is None:
+                    continue
+            elif formal not in visible and (
+                actual.fixed_dispatch or visible.isdisjoint(formal.overrides)
+            ):
                 continue
             callee = body
             if is_function_construct(registry.code.ast, callee):

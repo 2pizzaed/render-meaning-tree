@@ -236,8 +236,10 @@ def test_java_types_and_signatures_are_built_from_ast() -> None:
             assert registry.types_by_ast_id[node["id"]].name in registry.types
 
     methods = list(registry.call_signatures.values())
-    assert len(methods) == 2
+    assert len(methods) == 4
     method = next(s for s in methods if s.name == "f" and s.owner is child)
+    assert {s.owner for s in method.overrides} == {base, interface}
+    assert all(s.is_abstract and s.procedure_body is None for s in method.overrides)
     assert method.return_type is interface
     assert method.arguments[0].type is interface
     assert method.dispatch is MethodDispatchKind.VIRTUAL
@@ -285,6 +287,9 @@ def test_cpp_type_kinds_defaults_and_abstract_overrides() -> None:
         s for s in registry.call_signatures.values() if s.owner is registry.types["B"]
     )
     assert override.dispatch is MethodDispatchKind.VIRTUAL
+    [abstract] = override.overrides
+    assert abstract.is_abstract and abstract.owner is registry.types["A"]
+    assert abstract.arguments[0].passed_by_explicit_reference
 
 
 def test_python_annotations_and_nested_type_identity() -> None:

@@ -245,7 +245,7 @@ def has_program_function_call(ast: ASTNodeManager, trace: Sequence[TraceAct]) ->
         if (
             trace
             and trace[0].situation.code.ast is ast
-            and trace[0].situation.code.program_procedure_definition(path.id) is not None
+            and trace[0].situation.code.calls_program_procedure(path.id)
         ):
             return True
     return False

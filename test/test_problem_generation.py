@@ -104,7 +104,7 @@ _JAVA_OVERRIDE = (
     "class A {{ int f() {{return 1;}} }} class B extends A {{ int f() {{return 2;}} }} "
     "class Main {{ public static void main(String[] args) {{ {body} }} }}"
 )
-_PYTHON_OVERRIDE = """
+_PYTHON_OVERRIDE = textwrap.dedent("""
     class A:
         def f(self):
             return 1
@@ -113,7 +113,7 @@ _PYTHON_OVERRIDE = """
     class B(A):
         def f(self):
             return 2
-    """
+    """)
 
 
 @pytest.mark.parametrize(
@@ -124,8 +124,10 @@ _PYTHON_OVERRIDE = """
             _JAVA_OVERRIDE.format(body="A a = new B(); if (args.length > 0) { a = new A(); } a.f();"),
             id="java_reassigned_in_branch",
         ),
-        # Метод g вызывается на объекте B: self внутри g - объект класса B.
-        pytest.param("python", _PYTHON_OVERRIDE + "r = B().g()\n", id="python_self"),
+        pytest.param(
+            "python", _PYTHON_OVERRIDE + "def run(a: A):\n    return a.f()\nr = run(B())\n",
+            id="python_parameter",
+        ),
     ],
 )
 def test_check_fragment_rejects_call_with_unknown_object_class(language: str, code: str):
@@ -141,6 +143,7 @@ def test_check_fragment_rejects_call_with_unknown_object_class(language: str, co
     ("language", "code"),
     [
         pytest.param("java", _JAVA_OVERRIDE.format(body="A a = new B(); a.f();"), id="java_known_class"),
+        pytest.param("python", _PYTHON_OVERRIDE + "r = B().g()\n", id="python_self"),
         pytest.param(
             "c++",
             "struct A { int f() {return 1;} }; struct B : A { int f() {return 2;} };\n"

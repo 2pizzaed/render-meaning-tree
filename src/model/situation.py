@@ -103,7 +103,7 @@ class CallArgument:
 
 @dataclass(eq=False, slots=True)
 class CallSignature:
-    """Формальная сигнатура с телом либо фактическая с местом вызова."""
+    """Сигнатура объявления (в том числе абстрактного) либо места вызова."""
 
     ast_id: int
     name: str
@@ -118,6 +118,19 @@ class CallSignature:
     # действия receiver, а не через сигнатуру.
     object_class: Type | None = None
     hides: list[CallSignature] = field(default_factory=list)
+    is_abstract: bool = False
+    overrides: list[CallSignature] = field(default_factory=list)
+
+    @property
+    def uses_current_object(self) -> bool:
+        """Получатель берётся из кадра вызова метода, включая явный this/self."""
+        if self.call is None or self.dispatch is MethodDispatchKind.STATIC:
+            return False
+        receivers = self.call.action_by_role("receiver")
+        if not receivers:
+            return self.declared_owner is not None
+        node = receivers[0].ast_node
+        return node is not None and node["type"] in {"self_reference", "super_class_reference"}
 
     @property
     def fixed_dispatch(self) -> bool:

@@ -17,8 +17,8 @@ The `ast_node` field in `constructs.yml` supports two compatible forms:
      `exists`, `equals`, `length`, `contains`, `contains_any`,
      `calls_program_procedure`, and `parent_type`. `calls_program_procedure` takes
      a path to a call node and asks the caller-provided `call_matcher` whether it
-     calls a procedure with a body declared in the program (for now, functions only)
-     (`CodeManager.program_procedure_definition`). `parent_type` takes one type or
+     calls a procedure with a local implementation
+     (`CodeManager.calls_program_procedure`). `parent_type` takes one type or
      a list of exact types of the parent AST node and asks the caller-provided
      `parent_type_lookup` for it: so the body of a `case` branch is told apart from
      other blocks. Without the callback either check never matches.

@@ -84,10 +84,7 @@ class ControlFlowButtons(InjectionPool):
     def is_defined_function(cursor: TokenCursor):
         # Кнопки вызова - только у вызовов, которые трассирует генератор задач.
         target = _call_node(stream_require(cursor.ast_node(0)))
-        return (
-            target is not None
-            and cursor.manager.program_procedure_definition(target.id) is not None
-        )
+        return target is not None and cursor.manager.calls_program_procedure(target.id)
 
     @observable_token(before=[is_defined_function])
     def is_function_call_start(cursor: TokenCursor):

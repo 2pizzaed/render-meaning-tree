@@ -98,7 +98,7 @@ def fragment_rejections(
             rejection = _reference_rejection(registry, call)
             if rejection:
                 reasons.append(f"{_at(code, call.ast_id)}вызов {call.name}: {rejection}")
-        if call.object_class is not None or call.fixed_dispatch:
+        if call.object_class is not None or call.fixed_dispatch or call.uses_current_object:
             continue
         if code.language == "python" and not call.missing_receiver_class:
             continue
@@ -120,7 +120,7 @@ def _reference_rejection(registry: SituationRegistry, call: CallSignature) -> st
     seen: dict[tuple[Type | None, ...], tuple[bool | None, ...]] = {}
     for formal in registry.call_signatures.values():
         if (
-            formal.procedure_body is None
+            formal.call is not None
             or formal.name != call.name
             or formal.owner not in owners
             or formal in hidden
@@ -157,15 +157,16 @@ def definition_choice_rejections(registry: SituationRegistry) -> list[str]:
         resolved = node.get("resolved_declaration_id")
         if not isinstance(resolved, int):
             continue
-        if node.get("qualifier"):
-            definition = code.program_procedure_definition(actual.ast_id)
-            if definition is not None and formal.procedure_body is not None and (
-                definition["id"] == formal.procedure_body.ast_id
-            ):
-                continue
-        elif resolved in _overridden_declarations(code, formal):
-            continue
         expected = registry.call_signatures.get(resolved)
+        if expected is None:
+            definition = code.program_procedure_definition(actual.ast_id)
+            declaration = definition.get("declaration") if definition else None
+            if isinstance(declaration, dict) and isinstance(declaration_id := declaration.get("id"), int):
+                expected = registry.call_signatures.get(declaration_id)
+        if expected is formal:
+            continue
+        if not node.get("qualifier") and expected in formal.overrides:
+            continue
         reasons.append(
             f"{_at(code, actual.ast_id)}тренажёр входит в {signature_label(formal)}, а программа "
             f"выбирает {signature_label(expected) if expected else 'другое определение'}"
@@ -188,20 +189,6 @@ def signature_label(signature: CallSignature) -> str:
     return f"{owner}{signature.name}({parameters})"
 
 
-def _overridden_declarations(code: CodeManager, definition: CallSignature) -> set[int]:
-    """Объявление определения и все объявления, которые оно переопределяет."""
-    found: set[int] = set()
-    pending = [definition.ast_id]
-    while pending:
-        ast_id = pending.pop()
-        if ast_id not in found:
-            found.add(ast_id)
-            overridden = (code.get_node_by_id(ast_id) or {}).get("overridden_from_ids")
-            if isinstance(overridden, list):
-                pending.extend(i for i in overridden if isinstance(i, int))
-    return found
-
-
 def _overriding_class(registry: SituationRegistry, call: CallSignature) -> Type | None:
     """Потомок, в котором выбор метода изменится при другом классе объекта.
 
@@ -219,7 +206,7 @@ def _overriding_class(registry: SituationRegistry, call: CallSignature) -> Type 
     definitions = [
         s
         for s in registry.call_signatures.values()
-        if s.procedure_body is not None and s.name == call.name and s.owner is not None
+        if s.call is None and s.name == call.name and s.owner is not None
     ]
     hidden = registry.hidden_definitions(call)
     visible = [

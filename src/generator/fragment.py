@@ -58,7 +58,7 @@ def fragment_rejections(
                     "а метод объявлен у потомка"
                 )
     for type_ in registry.types.values():
-        if len(type_.parents) > 1:
+        if code.language != "java" and len(type_.parents) > 1:
             reasons.append(f"у типа {type_.name} несколько прямых предков, генератор пока поддерживает одного")
     for loop in code.ast.find_paths_by_type("loop", include_subtypes=True):
         node = code.ast.get(loop.id) or {}
@@ -98,6 +98,14 @@ def fragment_rejections(
             rejection = _reference_rejection(registry, call)
             if rejection:
                 reasons.append(f"{_at(code, call.ast_id)}вызов {call.name}: {rejection}")
+        if code.language == "java" and call.call.ast_node.get("qualifier"):
+            enclosing = enclosing_function(registry, call.call)
+            if any(
+                s.procedure_body is enclosing and s.owner is not None
+                and sum(p.ast_type == "interface_type" for p in s.owner.parents) > 1
+                for s in registry.call_signatures.values()
+            ):
+                reasons.append(f"{_at(code, call.ast_id)}вызов I.super при нескольких интерфейсах не поддерживается")
         if call.object_class is not None or call.fixed_dispatch or call.uses_current_object:
             continue
         if code.language == "python" and not call.missing_receiver_class:
@@ -220,7 +228,7 @@ def _overriding_class(registry: SituationRegistry, call: CallSignature) -> Type 
         assert definition.owner is not None
         if (
             definition.owner is not owner
-            and owner in definition.owner.with_ancestors()
+            and (owner in definition.owner.with_ancestors() or any(s in definition.overrides for s in visible))
             and any(
                 registry.code.language == "python"
                 or [a.type for a in definition.arguments]

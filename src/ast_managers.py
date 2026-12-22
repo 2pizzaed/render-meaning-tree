@@ -1,7 +1,7 @@
 import inspect
 from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
 from dataclasses import dataclass
-from functools import wraps
+from functools import cached_property, wraps
 from typing import Any, Literal, Protocol, cast, runtime_checkable
 
 from src.coderenderer.colors import colorize_token
@@ -38,7 +38,7 @@ _LEGACY_PROGRAM_ENTRY_POINT_REFERENCE_FIELDS = frozenset(
 
 
 def ast_type_name(node: Node, *, ignore_const: bool = False) -> str:
-    """Сохранить имя, размер, знаковость, указатели, ссылки и const в ключе типа."""
+    """Сохранить имя, размер, знаковость, упаковку, указатели, ссылки и const в ключе типа."""
     if node["type"] in {"pointer_type", "reference_type"}:
         target = node.get("target_type")
         if not isinstance(target, dict):
@@ -51,6 +51,8 @@ def ast_type_name(node: Node, *, ignore_const: bool = False) -> str:
         name = name.get("repr_name") or name.get("name")
     if not isinstance(name, str) or not name:
         name = f"{node['type']}:{node.get('size')}:{node.get('unsigned')}"
+    if node.get("is_boxed"):
+        name = "boxed " + name
     return ("const " if node.get("is_const") and not ignore_const else "") + name
 
 
@@ -503,6 +505,40 @@ class CodeManager:
         """
         return dict(self._declarations.get("functions", []))  # type: ignore
 
+    @cached_property
+    def inherited_interface_methods(self) -> dict[int, set[int]]:
+        """Методы интерфейсов, реализованные унаследованным методом класса (JLS 8.4.8.1)."""
+        result: dict[int, set[int]] = {}
+        if self.language != "java":
+            return result
+        classes: dict[ProcedureKey, int] = {}
+        interfaces: dict[ProcedureKey, int] = {}
+        for method in self.nodes_cache.values():
+            if method["type"] != "method_declaration" or not method.get("is_virtual"):
+                continue
+            owner = self.procedure_owner_type(method)
+            modifiers = method.get("modifiers", [])
+            if not owner or not isinstance(modifiers, list) or "public" not in modifiers:
+                continue
+            if owner["type"] == "interface_type":
+                interfaces[self.procedure_key(method)] = method["id"]
+            elif "abstract" not in modifiers:
+                classes[self.procedure_key(method)] = method["id"]
+        for declaration in self.nodes_cache.values():
+            if declaration["type"] != "class_declaration" or len(ast_parent_types(declaration)) < 2:
+                continue
+            receiver = cast(Node, declaration["type_node"])
+            ancestors = self.type_ancestor_names(receiver)
+            for (interface, name, args), base in interfaces.items():
+                # Собственное переопределение уже указано в overridden_from_ids.
+                if interface not in ancestors or (ast_type_name(receiver), name, args) in classes:
+                    continue
+                for ancestor in ancestors:
+                    implementation = classes.get((ancestor, name, args))
+                    if implementation is not None:
+                        result.setdefault(implementation, set()).add(base)
+        return result
+
     def overridden_declarations(self, declaration_id: int) -> set[int]:
         """Все объявления, которые метод переопределяет прямо или через предков."""
         found: set[int] = set()
@@ -515,6 +551,7 @@ class CodeManager:
                     if isinstance(parent, int) and parent not in found:
                         found.add(parent)
                         pending.append(parent)
+        found.update(self.inherited_interface_methods.get(declaration_id, ()))
         return found
 
     def calls_program_procedure(self, call_id: int) -> bool:

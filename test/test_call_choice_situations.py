@@ -35,6 +35,11 @@ def _java(classes: str, body: str, statics: str = "") -> str:
 
 
 _JAVA_OVERRIDE = "class A { int f() {return 1;} } class B extends A { int f() {return 2;} }"
+_JAVA_DEFAULT = "interface I { default int f() {return 1;} } "
+_JAVA_INHERITED = "class A { public int f() {return 2;} } class B extends A implements I {}"
+_JAVA_SUBINTERFACE = (
+    _JAVA_DEFAULT + "interface J extends I { default int f() {return 2;} } class B implements I, J {}"
+)
 _CPP_VIRTUAL = "struct A { virtual int f() {return 1;} }; struct B : A { int f() override {return 2;} };\n"
 _PYTHON_OVERRIDE = "class A:\n def f(self):\n  return 1\nclass B(A):\n def f(self):\n  return 2\n"
 
@@ -142,6 +147,54 @@ SITUATIONS = [
         ["A.f()"],
     ),
     _case(
+        "interface_implementation-java",
+        "java",
+        _java(
+            "interface I { int f(); } class B implements I { public int f() {return 2;} }",
+            "I b = new B(); b.f();",
+        ),
+        ["B.f()"],
+    ),
+    *[
+        _case(
+            f"{case}_via_{receiver}-java",
+            "java",
+            _java(classes, f"{receiver} b = new B(); b.f();"),
+            [expected],
+        )
+        for case, classes, expected in (
+            ("interface_default", _JAVA_DEFAULT + "class B implements I {}", "I.f()"),
+            ("subinterface", _JAVA_SUBINTERFACE, "J.f()"),
+            ("interface_class", _JAVA_DEFAULT + _JAVA_INHERITED, "A.f()"),
+        )
+        for receiver in ("B", "I")
+    ],
+    _case(
+        "interface_inherited_implementation-java",
+        "java",
+        _java("interface I { int f(); } " + _JAVA_INHERITED, "I b = new B(); b.f();"),
+        ["A.f()"],
+    ),
+    _case(
+        "interface_other_implementation-java",
+        "java",
+        _java(
+            _JAVA_DEFAULT + _JAVA_INHERITED + " class C implements I {}",
+            "I b = new B(); I c = new C(); b.f(); c.f();",
+        ),
+        ["A.f()", "I.f()"],
+    ),
+    _case(
+        "interface_other_overload-java",
+        "java",
+        _java(
+            "interface I { default int f(int x) {return 1;} default int f(Integer x) {return 2;} } "
+            "class A { public int f(int x) {return 3;} } class B extends A implements I {}",
+            "B b = new B(); Integer x = 1; b.f(x); b.f(1);",
+        ),
+        ["I.f(Integer)", "A.f(int)"],
+    ),
+    _case(
         "qualified_interface_super-java",
         "java",
         _java(
@@ -150,6 +203,26 @@ SITUATIONS = [
             "A a = new A(); a.f();",
         ),
         ["A.f()", "I.f()"],
+    ),
+    _case(
+        "interface_conflicting_defaults-java",
+        "java",
+        _java(
+            _JAVA_DEFAULT + "interface J { default int f() {return 2;} } class B implements I, J {}",
+            "B b = new B(); b.f();",
+        ),
+        [],
+        "неоднозначный вызов",
+    ),
+    _case(
+        "qualified_multiple_interfaces-java",
+        "java",
+        _java(
+            _JAVA_DEFAULT + "interface J {} class B implements I, J { public int f() {return I.super.f();} }",
+            "B b = new B(); b.f();",
+        ),
+        ["B.f()", "I.f()"],
+        "при нескольких интерфейсах",
     ),
     _case(
         "ambiguous_diamond-cpp",

@@ -205,6 +205,19 @@ def test_java_call_with_wrappers_only_is_accepted() -> None:
     assert any(s.name == "f" and s.call is not None for s in registry.call_signatures.values())
 
 
+def test_java_inherited_interface_implementation() -> None:
+    registry = code_snippet_to_registry(
+        "interface I { int f(); } class A { public int f() {return 1;} } "
+        "class B extends A implements I {}",
+        language="java",
+        mode="full",
+    )
+    assert registry.types["B"].is_abstract is False
+    methods = {s.owner.name: s for s in registry.call_signatures.values() if s.owner}
+    assert methods["A"].overrides == [methods["I"]]
+    assert methods["A"].hides == [methods["I"]]
+
+
 def test_java_types_and_signatures_are_built_from_ast() -> None:
     registry = code_snippet_to_registry(
         """

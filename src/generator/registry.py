@@ -92,6 +92,7 @@ class SituationRegistry(PipelineRegistry):
             for method in self.call_signatures.values()
             if method.name == call.name and method.owner in owners
             for hidden in method.hides
+            if hidden.owner in owners
         }
 
     def domain_objects(self) -> list[Any]:

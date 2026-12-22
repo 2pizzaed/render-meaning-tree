@@ -1141,6 +1141,10 @@ lambda bodyOwnerReachable(actual: CallSignature, selected: CallSignature, R: Tra
         R->hasValue->hasType=>inheritedFrom(formal->hasOwner)
     );
 
+// Унаследованный метод класса реализует метод интерфейса в общем потомке.
+lambda inheritedImplementation(method: CallSignature, base: CallSignature) =
+    method=>overrides(base) and not method->hasOwner=>inheritedFrom(base->hasOwner);
+
 // Поиск по имени идёт до проверки аргументов, даже если скрывающий метод их не принимает.
 lambda hiddenFor(actual: CallSignature, formal: CallSignature, R: TraceAct) =
     forAny CallSignature nearer { $nearer=>hides(formal) and ownerReachable(actual, $nearer, R) };
@@ -1155,7 +1159,8 @@ lambda signatureCandidate(actual: CallSignature, formal: CallSignature, R: Trace
 // У нескольких скрывающих перегрузок один класс. Ищем его, а не произвольную перегрузку.
 lambda hidingClass(actual: CallSignature, R: TraceAct) = find Type cls {
     forAny CallSignature method {
-        $method=>hasOwner($cls) and $method.name == actual.name and $method=>hides() and
+        $method=>hasOwner($cls) and $method.name == actual.name and
+        forAny CallSignature hidden { $method=>hides($hidden) and not inheritedImplementation($method, $hidden) } and
         ownerReachable(actual, $method, R) and not hiddenFor(actual, $method, R)
     }
 };
@@ -1466,6 +1471,16 @@ fragment confirmDefinitionChoice(actual: CallSignature, formal: CallSignature, R
             conclude: correct [skill = "method_found_in_receiver_hierarchy";];
         };
         hiding -> {
+            ask (forAny CallSignature base {
+                inheritedImplementation(formal, $base) and ownerReachable(actual, $base, R)
+            }) out false else {
+                var implementationOwner: Type = formal->hasOwner;
+                conclude: correct [
+                    skill = "overriding_method_executed";
+                    RU.explanation = "Класс объекта наследует метод ${actual.name} от класса ${implementationOwner.name}. Он служит реализацией для интерфейса, поскольку сигнатуры совпадают.";
+                    EN.explanation = "The object's class inherits ${actual.name} from class ${implementationOwner.name}. This method implements the interface method with the same signature.";
+                ];
+            };
             var firstClass: Type = hidingClass(actual, R) out true else { conclude: correct; };
             conclude: correct [
                 skill = "nearer_definition_hides_farther";
@@ -1532,7 +1547,22 @@ fragment checkProcedureBinding() {
     // Определение с другим именем — не выбор между определениями этого вызова:
     // вход в него объясняют общие проверки (тело выполняется только при своём вызове).
     ask (callSignature.name == selectedSignature.name) out true else { conclude: null; };
-    ask (hiddenFor(callSignature, selectedSignature, receiverAct)) out false else {
+    ask (ownerReachable(callSignature, selectedSignature, receiverAct) and
+        forAny CallSignature implementation {
+            inheritedImplementation($implementation, selectedSignature) and
+            bodyOwnerReachable(callSignature, selectedSignature, receiverAct, $implementation)
+        }
+    ) out false else {
+        var interfaceType: Type = selectedSignature->hasOwner;
+        conclude: error [
+            id = "call_owner_preferred";
+            skill = "overriding_method_executed";
+            RU.explanation = "Выбран метод ${callSignature.name} интерфейса ${interfaceType.name}. Унаследованный от родительского класса метод с той же сигнатурой имеет приоритет перед реализацией интерфейса.";
+            EN.explanation = "You selected method ${callSignature.name} of interface ${interfaceType.name}. The object's class inherits a method with the same signature from its superclass. That method takes precedence over the interface implementation.";
+        ];
+    };
+    ask (ownerReachable(callSignature, selectedSignature, receiverAct) and
+        hiddenFor(callSignature, selectedSignature, receiverAct)) out false else {
         var hiddenClass: Type = selectedSignature->hasOwner;
         var earlierClass: Type = hidingClass(callSignature, receiverAct);
         conclude: error [
@@ -1560,8 +1590,8 @@ fragment checkProcedureBinding() {
                         conclude: error [
                             id = "call_owner_matches";
                             skill = "method_found_in_receiver_hierarchy";
-                            RU.explanation = "Метод ${callSignature.name} вызывается для объекта типа ${receiverType.name}, поэтому его определение ищется в классе ${receiverType.name} и его родительских классах. Класс ${selectedClass.name} к ним не относится.";
-                            EN.explanation = "The method ${callSignature.name} is called on an object of type ${receiverType.name}, so its definition is looked up in class ${receiverType.name} and its parent classes. Class ${selectedClass.name} is not one of them.";
+                            RU.explanation = "Метод ${callSignature.name} для объекта типа ${receiverType.name} ищут в самом типе и его предках. Тип ${selectedClass.name} к ним не относится.";
+                            EN.explanation = "For an object of type ${receiverType.name}, lookup for method ${callSignature.name} covers that type and its ancestors. Type ${selectedClass.name} is not one of them.";
                         ];
                     }
                     false -> {

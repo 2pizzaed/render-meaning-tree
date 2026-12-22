@@ -418,7 +418,8 @@ def has_nearer_definition_hides_farther(
 ) -> bool:
     """Name lookup excluded at least one ancestor method before overload resolution."""
     return any(
-        registry.hidden_definitions(actual)
+        # Приоритет реализации класса в Java относится к выбору тела по сигнатуре.
+        registry.code.language != "java" and registry.hidden_definitions(actual)
         for registry, actual, _ in call_bindings(ast, trace)
     )
 
@@ -429,9 +430,10 @@ def has_overriding_method_executed(
     """The executed method overrides a visible declaration."""
     return any(
         not actual.fixed_dispatch
-        and other in formal.overrides
+        and _owner_reachable(actual, other)
+        and (registry.code.language == "java" or other not in registry.hidden_definitions(actual))
         for registry, actual, formal in call_bindings(ast, trace)
-        for other in _other_definitions(registry, actual, formal)
+        for other in formal.overrides
     )
 
 

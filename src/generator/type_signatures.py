@@ -269,6 +269,9 @@ class _TypeSignatureBuilder:
                     for parent in sorted(self.code.overridden_declarations(prototype_id))
                     if parent in self.by_prototype
                 ]
+                if self.code.language == "java" and method.owner is not None:
+                    ancestors = method.owner.with_ancestors()
+                    method.hides = [base for base in method.overrides if base.owner not in ancestors]
         if self.code.language in {"c++", "python"}:
             # Поиск по имени предшествует проверке числа и типов аргументов.
             definitions = self.registry.call_signatures.values()
@@ -444,7 +447,10 @@ class _TypeSignatureBuilder:
         self.methods[type_.name] = methods
         for parent in type_.parents:
             for key, abstract in self._methods(parent).items():
-                methods[key] = abstract or methods.get(key, False)
+                if self.code.language == "java":
+                    methods[key] = abstract and methods.get(key, True)
+                else:
+                    methods[key] = abstract or methods.get(key, False)
         declaration = self.type_declarations.get(type_)
         if declaration is None:
             return methods

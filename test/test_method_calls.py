@@ -848,10 +848,28 @@ _JAVA_OVERRIDE = (
     "class C extends B { int f() {return 3;} } "
     "class Main { public static void main(String[] args) { A a = new B(); a.f(); } }"
 )
+_JAVA_INHERITED_DEFAULT = (
+    "interface I { default int f() {return 1;} } class A { public int f() {return 2;} } "
+    "class B extends A implements I {} "
+    "class Main { public static void main(String[] args) { I b = new B(); b.f(); } }"
+)
 _CPP_OVERRIDE = (
     "struct A { {virtual} int f() {return 1;} }; struct B : A { int f() {return 2;} };\n"
     "A* p = new B(); int r = p->f();"
 )
+
+
+@pytest.mark.parametrize("receiver", ["A", "B", "I"])
+def test_java_interface_priority_skills(tmp_path: Path, receiver: str) -> None:
+    concrete = "A" if receiver == "A" else "B"
+    code = _JAVA_INHERITED_DEFAULT.replace("I b = new B()", f"{receiver} b = new {concrete}()")
+    registry = code_snippet_to_registry(code, language="java", mode="full")
+    registry.variables["P"] = registry.trace_acts[-1]
+    output = solve_graph_full_reasoning(tmp_path, registry, model_dir="domain")
+    assert output.result.result is True and not output.result.exceptions
+    skills = collect_skills(registry.code.ast, registry.trace_acts)
+    assert ("overriding_method_executed" in skills) == (receiver != "A")
+    assert "nearer_definition_hides_farther" not in skills
 
 
 @pytest.mark.parametrize(
@@ -876,6 +894,27 @@ _CPP_OVERRIDE = (
         ),
         pytest.param("java", _JAVA_OVERRIDE, "B", None, None, id="java_object_class"),
         pytest.param(
+            "java", _JAVA_INHERITED_DEFAULT.replace("I b = new B()", "A b = new A()"),
+            "I", "call_owner_matches", "Тип I к ним не относится", id="java_interface_outside_lookup",
+        ),
+        *[
+            pytest.param(
+                "java", _JAVA_INHERITED_DEFAULT.replace("I b =", f"{receiver} b ="),
+                owner, diagnostic, text, id=f"java_interface_via_{receiver}_select_{owner}",
+            )
+            for receiver in ("B", "I")
+            for owner, diagnostic, text in (
+                ("A", None, "Класс объекта наследует метод f от класса A"),
+                ("I", "call_owner_preferred", "Выбран метод f интерфейса I"),
+            )
+        ],
+        pytest.param(
+            "java",
+            "interface I { int f(); } class B implements I { public int f() {return 2;} } "
+            "class Main { public static void main(String[] args) { I b = new B(); b.f(); } }",
+            "B", None, None, id="java_interface_receiver",
+        ),
+        pytest.param(
             "java",
             _JAVA_OVERRIDE.replace(
                 "class A { int f() {return 1;} }", "abstract class A { abstract int f(); }"
@@ -899,7 +938,7 @@ _CPP_OVERRIDE = (
         ),
         pytest.param(
             "java", _JAVA_OVERRIDE, "C", "call_owner_matches",
-            "Класс C к ним не относится", id="java_subclass_of_object",
+            "Тип C к ним не относится", id="java_subclass_of_object",
         ),
         pytest.param(
             "c++", _CPP_OVERRIDE.replace("{virtual}", "virtual"), "A", "call_owner_preferred",
@@ -995,6 +1034,14 @@ def test_main_checks_override_by_object_class(
     assert explained in str(texts["RU"])
     if code == _CPP_OTHER_BASE:
         assert "method in class X does not override any method of A" in str(texts["EN"])
+    elif diagnostic == "call_owner_matches" and not actual.fixed_dispatch:
+        assert f"Type {selected_owner} is not one of them" in str(texts["EN"])
+    if code in (_JAVA_INHERITED_DEFAULT, _JAVA_INHERITED_DEFAULT.replace("I b =", "B b =")):
+        if diagnostic:
+            assert "takes precedence over the interface implementation" in str(texts["EN"])
+            assert "класса A" not in str(texts["RU"]) and "class A" not in str(texts["EN"])
+        else:
+            assert "inherits f from class A" in str(texts["EN"])
     if actual.uses_current_object and diagnostic == "call_owner_preferred":
         assert "same object of class B" in str(texts["EN"])
     if actual.fixed_dispatch and diagnostic != "call_hidden_method":
@@ -1478,6 +1525,11 @@ def _advance_to_call(tmp_path: Path, registry: SituationRegistry, actual: CallSi
             True,
             {"overload_matches_arguments", "overload_exact_match_preferred"},
         ),
+        (
+            _JAVA_INHERITED_DEFAULT.replace("I b = new B()", "A b = new A()"),
+            True,
+            {"method_found_in_receiver_hierarchy"},
+        ),
     ],
     ids=[
         "single_definition",
@@ -1491,6 +1543,7 @@ def _advance_to_call(tmp_path: Path, registry: SituationRegistry, actual: CallSi
         "inherited",
         "inherited_overload",
         "most_specific",
+        "interface_outside_lookup",
     ],
 )
 def test_main_confirms_call_skills_only_for_real_choice(

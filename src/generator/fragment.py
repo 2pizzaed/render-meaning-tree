@@ -24,7 +24,7 @@ def fragment_rejections(
 ) -> list[str]:
     """Причины, по которым фрагмент не годится для генерации задач."""
     code = registry.code
-    reasons: list[str] = []
+    reasons = registry.rejection_reasons.copy()
     for node in code.nodes_cache.values():
         if node["type"] == "declaration_argument" and (
             node.get("is_list_unpacking") or node.get("is_dict_unpacking")
@@ -58,7 +58,7 @@ def fragment_rejections(
                     "а метод объявлен у потомка"
                 )
     for type_ in registry.types.values():
-        if code.language != "java" and len(type_.parents) > 1:
+        if code.language == "c++" and len(type_.parents) > 1:
             reasons.append(f"у типа {type_.name} несколько прямых предков, генератор пока поддерживает одного")
     for loop in code.ast.find_paths_by_type("loop", include_subtypes=True):
         node = code.ast.get(loop.id) or {}

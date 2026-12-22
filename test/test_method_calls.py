@@ -377,6 +377,10 @@ _PYTHON_DIAMOND = (
     "class A:\n def f(self):\n  return 1\nclass X(A):\n pass\n"
     "class Y(A):\n def f(self):\n  return 2\nclass B(X, Y):\n pass\nr = B().f()\n"
 )
+_PYTHON_SIBLINGS = (
+    "class A:\n def f(self, x):\n  return 1\nclass B:\n def f(self, x, y=0):\n  return 2\n"
+    "class D(B, A):\n pass\n"
+)
 _CPP_OTHER_BASE = (
     "struct A { virtual int f() {return 1;} }; struct X { virtual int f() {return 2;} }; "
     "struct B : A, X {}; A* p = new B(); int r = p->f();"
@@ -1054,7 +1058,7 @@ def test_main_checks_override_by_object_class(
 
 
 @pytest.mark.parametrize(
-    ("language", "code"),
+    ("language", "code", "receiver", "hidden"),
     [
         (
             "c++",
@@ -1062,6 +1066,7 @@ def test_main_checks_override_by_object_class(
                 "struct A { int f(double x) {return 1;} }; "
                 "struct B : A { int f(int x) {return 2;} };\nB b; int r = b.f(1.5);"
             ),
+            "B", True,
         ),
         (
             "python",
@@ -1069,22 +1074,25 @@ def test_main_checks_override_by_object_class(
                 "class A:\n def f(self, x):\n  return 1\n"
                 "class B(A):\n def f(self, x, y=0):\n  return 2\nb: A = B()\nr = b.f(1)\n"
             ),
+            "B", True,
         ),
+        pytest.param("python", _PYTHON_SIBLINGS + "r = D().f(1)\n", "D", True, id="python_mro"),
+        pytest.param("python", _PYTHON_SIBLINGS + "r = B().f(1)\n", "B", False, id="python_mro_outside_lookup"),
     ],
 )
 def test_hidden_method_is_excluded_before_overload_resolution(
-    tmp_path: Path, language: SupportedProgrammingLanguage, code: str
+    tmp_path: Path, language: SupportedProgrammingLanguage, code: str, receiver: str, hidden: bool
 ) -> None:
     registry = code_snippet_to_registry(code, language=language, mode="full")
     [call] = [s for s in registry.call_signatures.values() if s.call and s.name == "f"]
     if language == "python":
         assert call.declared_owner is None
-        assert call.object_class is registry.types["B"]
-        assert call.lookup_owner is registry.types["B"]
+        assert call.object_class is registry.types[receiver]
+        assert call.lookup_owner is call.object_class
         _, loqi = registry_to_loqi(registry)
         assert "hasDeclaredOwner(" not in loqi
     else:
-        assert call.declared_owner is registry.types["B"]
+        assert call.declared_owner is registry.types[receiver]
     _advance_to_call(tmp_path, registry, call)
     registry.variables["P"] = registry.trace_acts[-1]
     skill = "nearer_definition_hides_farther"
@@ -1094,6 +1102,9 @@ def test_hidden_method_is_excluded_before_overload_resolution(
             if s.procedure_body and s.name == "f" and s.owner is registry.types[owner]
         ]
         assert selected.procedure_body is not None
+        if receiver == "D" and owner == "B":
+            assert not selected.overrides
+            assert [s.owner for s in selected.hides] == [registry.types["A"]]
         [body_action] = selected.procedure_body.action_by_role("func_body")
         body = body_action.expands_to()
         assert body is not None
@@ -1108,7 +1119,9 @@ def test_hidden_method_is_excluded_before_overload_resolution(
         assert not result.exceptions and result.result is (owner == "B"), feedback["explanations"]
         texts = feedback["localizedExplanations"]
         assert isinstance(texts, dict) and "${" not in str(texts)
-        assert skill in str(feedback["skills"])
+        assert (skill in str(feedback["skills"])) == hidden, texts
+        if not hidden:
+            continue
         assert "overload_" not in str(feedback["skills"])
         if owner == "A":
             assert "Метод f класса A скрыт" in str(texts["RU"])
@@ -1118,7 +1131,7 @@ def test_hidden_method_is_excluded_before_overload_resolution(
             assert "Class B" in str(texts["EN"])
     find_graph_next_correct_action(tmp_path, registry, model_dir="domain")
     skills = collect_skills(registry.code.ast, registry.trace_acts)
-    assert skill in skills
+    assert (skill in skills) == hidden
     assert not skills.intersection({"overload_matches_arguments", "overload_exact_match_preferred"})
 
 

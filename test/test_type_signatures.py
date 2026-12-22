@@ -457,6 +457,21 @@ def test_generation_stage_runs_without_reasoning() -> None:
     assert not pipeline.registry.trace_acts
 
 
+def test_rebuilding_signatures_does_not_accumulate_fragment_rejections() -> None:
+    manager = prepare_code(
+        "class A:\n pass\nclass B(A):\n pass\nclass C(A, B):\n pass\ndef f(*args):\n pass\n",
+        "python", mode="full",
+    )
+    pipeline = LearningProblemGeneratorPipeline.from_code(manager).run_until("generate_types_and_signatures")
+    [reason] = pipeline.registry.rejection_reasons
+    assert "невозможно построить MRO" in reason
+    pipeline.generate_types_and_signatures()
+    pipeline.run_until("check_fragment")
+    assert pipeline.termination_reason and reason in pipeline.termination_reason
+    assert "varargs" in pipeline.termination_reason
+    assert pipeline.registry.rejection_reasons == [reason]
+
+
 def test_constructors_overloads_and_virtual_destructors() -> None:
     registry = code_snippet_to_registry(
         "class A {} class B extends A { B() {} B(A x) {} A f(A x) { return x; } A f(B x) { return x; } }",

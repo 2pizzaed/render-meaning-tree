@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from itertools import pairwise
+from graphlib import CycleError, TopologicalSorter
+from itertools import combinations, pairwise
 from typing import cast
 
 from src.ast_managers import ast_parent_types, ast_type_name
@@ -223,6 +224,7 @@ class _TypeSignatureBuilder:
         self.registry.types.clear()
         self.registry.types_by_ast_id.clear()
         self.registry.call_signatures.clear()
+        self.registry.rejection_reasons.clear()
         for declaration in self.declarations.values():
             self._type(_node(declaration.get("type_node")))
         for node in self.nodes:
@@ -274,14 +276,17 @@ class _TypeSignatureBuilder:
                     method.hides = [base for base in method.overrides if base.owner not in ancestors]
         if self.code.language in {"c++", "python"}:
             # Поиск по имени предшествует проверке числа и типов аргументов.
+            precedence = self._python_mro_pairs() if self.code.language == "python" else set()
             definitions = self.registry.call_signatures.values()
             for method in definitions:
-                if method.owner is None or not method.owner.parents:
+                if method.owner is None or not (method.owner.parents or precedence):
                     continue
                 ancestors = method.owner.with_ancestors()[1:]
                 method.hides = [
                     other for other in definitions
-                    if other.name == method.name and other.owner in ancestors
+                    if other.name == method.name
+                    and other.owner is not None
+                    and (other.owner in ancestors or (method.owner, other.owner) in precedence)
                 ]
         procedure_names = {s.name for s in self.registry.call_signatures.values()}
         for construct in self.registry.constructs.values():
@@ -352,6 +357,35 @@ class _TypeSignatureBuilder:
                     type_.parents = unqualified.parents.copy()
             type_.implicitly_casts_to.extend(type_.with_ancestors()[1:])
         self.conversions.populate(self.registry.types.values())
+
+    def _python_mro_pairs(self) -> set[tuple[Type, Type]]:
+        """Собрать общий для фрагмента порядок пар классов из MRO всех потомков."""
+        if not any(len(t.parents) > 1 for t in self.type_declarations):
+            return set()
+        # C3 вычисляет сам Python на пустых классах, без выполнения кода фрагмента.
+        classes: dict[Type, type] = {}
+        hierarchy = {t: t.parents for t in self.registry.types.values() if t.parents}
+        try:
+            for t in TopologicalSorter(hierarchy).static_order():
+                bases = tuple(classes[parent] for parent in hierarchy.get(t, []))
+                classes[t] = object if t.domain_id == "type_object" else type(t.name, bases, {})
+        except (CycleError, TypeError):
+            self.registry.rejection_reasons.append("невозможно построить MRO для иерархии классов Python")
+            return set()
+        owners = {cls: t for t, cls in classes.items()}
+        order: set[tuple[Type, Type]] = set()
+        for owner, cls in classes.items():
+            if len(owner.parents) < 2:
+                continue
+            ancestors = (owners[base] for base in cls.__mro__[1:-1])
+            for first, later in combinations(ancestors, 2):
+                if (later, first) in order:
+                    self.registry.rejection_reasons.append(
+                        f"противоположный порядок классов {first.name} и {later.name} в MRO разных классов"
+                    )
+                    return set()
+                order.add((first, later))
+        return order
 
     def _normalize_cpp_arguments(self) -> None:
         """Отделить передачу по ссылке и верхний const от типа для сравнения."""

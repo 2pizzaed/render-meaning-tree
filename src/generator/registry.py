@@ -49,6 +49,8 @@ class SituationRegistry(PipelineRegistry):
     types: dict[str, Type] = field(default_factory=dict)
     types_by_ast_id: dict[int, Type] = field(default_factory=dict)
     call_signatures: dict[int, CallSignature] = field(default_factory=dict)
+    # Причины отказа, обнаруженные при построении ситуации до check_fragment.
+    rejection_reasons: list[str] = field(default_factory=list)
     # Конструкт тела точки входа, поднятый до корня, и AST id, под которыми он ищется.
     redirected_root: Construct | None = None
     redirected_root_lookup_ids: set[int] = field(default_factory=set)

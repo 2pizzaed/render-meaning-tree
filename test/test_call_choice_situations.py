@@ -42,6 +42,7 @@ _JAVA_SUBINTERFACE = (
 )
 _CPP_VIRTUAL = "struct A { virtual int f() {return 1;} }; struct B : A { int f() override {return 2;} };\n"
 _PYTHON_OVERRIDE = "class A:\n def f(self):\n  return 1\nclass B(A):\n def f(self):\n  return 2\n"
+_PYTHON_BRANCHES = _PYTHON_OVERRIDE + "class C(A):\n def f(self):\n  return 3\n"
 
 _PYTHON_HIDING = (
     "class A:\n def f(self, x):\n  return 1\nclass B(A):\n def f(self, x, y=0):\n  return 2\n"
@@ -246,7 +247,47 @@ SITUATIONS = [
         "python",
         "class A:\n def f(self):\n  return 1\nclass B:\n pass\nclass C(A, B):\n pass\nr = C().f()\n",
         ["A.f()"],
-        "у типа C несколько прямых предков",
+    ),
+    _case(
+        "mro_diamond-python",
+        "python",
+        _PYTHON_BRANCHES + "class D(B, C):\n pass\nr = D().f()\ns = C().f()\n",
+        ["B.f()", "C.f()"],
+    ),
+    _case(
+        "mro_reversed-python",
+        "python",
+        _PYTHON_BRANCHES + "class D(C, B):\n pass\nr = D().f()\n",
+        ["C.f()"],
+    ),
+    _case(
+        "mro_before_sibling-python",
+        "python",
+        "class A:\n def f(self):\n  return 1\nclass B(A):\n pass\n"
+        "class C:\n def f(self):\n  return 2\nclass D(B, C):\n pass\nr = D().f()\n",
+        ["A.f()"],
+    ),
+    _case(
+        "mro_wrong_arity-python",
+        "python",
+        "class A:\n def f(self, x):\n  return 1\nclass B:\n def f(self):\n  return 2\n"
+        "class D(A, B):\n pass\nr = D().f()\n",
+        [],
+        NO_DEFINITION,
+    ),
+    _case(
+        "mro_conflict-python",
+        "python",
+        _PYTHON_BRANCHES + "class D(B, C):\n pass\nclass E(C, B):\n pass\nr = D().f()\ns = E().f()\n",
+        ["B.f()", "C.f()"],
+        "противоположный порядок",
+    ),
+    _case(
+        "mro_inconsistent-python",
+        "python",
+        _PYTHON_OVERRIDE + "class C(A, B):\n pass\nr = C().f()\n",
+        [],
+        "невозможно построить MRO",
     ),
     # Метод предка вызывает переопределённый метод
     _case(

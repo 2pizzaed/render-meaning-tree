@@ -1160,7 +1160,10 @@ lambda signatureCandidate(actual: CallSignature, formal: CallSignature, R: Trace
 lambda hidingClass(actual: CallSignature, R: TraceAct) = find Type cls {
     forAny CallSignature method {
         $method=>hasOwner($cls) and $method.name == actual.name and
-        forAny CallSignature hidden { $method=>hides($hidden) and not inheritedImplementation($method, $hidden) } and
+        forAny CallSignature hidden {
+            $method=>hides($hidden) and ownerReachable(actual, $hidden, R) and
+            not inheritedImplementation($method, $hidden)
+        } and
         ownerReachable(actual, $method, R) and not hiddenFor(actual, $method, R)
     }
 };

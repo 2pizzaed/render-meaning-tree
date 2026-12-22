@@ -146,6 +146,11 @@ enum MethodDispatchKind {
 		RU.localizedNameCases = "вызов|вызова|вызову|вызов|вызовом|вызове" ;
 		EN.localizedName = "virtual method call" ;
 	],
+	explicit [
+		RU.localizedName = "явный вызов метода предка" ;
+		RU.localizedNameCases = "явный вызов|явного вызова|явному вызову|явный вызов|явным вызовом|явном вызове" ;
+		EN.localizedName = "explicit ancestor method call" ;
+	],
 } [
 	RU.localizedName = "способ диспетчеризации вызова" ;
 	RU.localizedNameCases = "способ|способа|способу|способ|способом|способе" ;
@@ -385,8 +390,8 @@ class Type : ASTEntity {
 	obj prop is_abstract: bool ;
 	obj prop is_primitive: bool ;
 
-	rel hasParentType(Type) : partial ;
-	rel inheritedFrom(Type): transitive to hasParentType ;
+	rel hasParentType(Type) ; // прямые родители, включая интерфейсы
+	rel inheritedFrom(Type) ; // все предки, включая прямых родителей, задаются явно
 	rel hasDescendants(Type) : opposite to inheritedFrom ;
 	rel pointsTo(Type) : {* -> 1} ;
 
@@ -422,12 +427,14 @@ class CallArgument {
 class CallSignature {
 	obj prop name : string ;
 	obj prop dispatch: MethodDispatchKind ; // unknown, если способ вызова ещё не установлен
+	obj prop is_abstract: bool ;
 	obj prop requiredArgCount: int ;
 	obj prop totalArgCount: int ; // на случай аргументов по умолчанию
 
 	rel hasOwner(Type): {* -> 1} ; // класс объявления метода
 	rel hasDeclaredOwner(Type): {* -> 1} ; // объявленный тип получателя, ограничивающий поиск метода
 	rel hides(CallSignature) ;
+	rel overrides(CallSignature) ;
 
 	rel hasReturnType(Type) : {* -> 1} ;
 	rel hasArguments(CallArgument): {* -> 1} ; // начало связного списка

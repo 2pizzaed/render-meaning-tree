@@ -1588,6 +1588,20 @@ fragment checkProcedureBinding() {
                     }
                 };
             };
+            ask (ownerReachable(callSignature, selectedSignature, receiverAct) or
+                forAny CallSignature baseMethod {
+                    selectedSignature=>overrides($baseMethod) and ownerReachable(callSignature, $baseMethod, receiverAct)
+                }
+            ) out true else {
+                var lookupType: Type = lookupClass(callSignature, receiverAct);
+                var methodOwner: Type = selectedSignature->hasOwner;
+                conclude: error [
+                    id = "call_owner_matches";
+                    skill = "method_found_in_receiver_hierarchy";
+                    RU.explanation = "Поиск метода ${callSignature.name} начинается с класса ${lookupType.name}. Выбранный метод класса ${methodOwner.name} не переопределяет ни один метод класса ${lookupType.name} или его предков.";
+                    EN.explanation = "Lookup for ${callSignature.name} starts in class ${lookupType.name}. The selected method in class ${methodOwner.name} does not override any method of ${lookupType.name} or its ancestors.";
+                ];
+            };
             conclude: correct;
         };
         count -> {

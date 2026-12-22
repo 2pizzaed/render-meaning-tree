@@ -373,6 +373,19 @@ _PYTHON_OVERRIDE = (
 )
 
 
+_PYTHON_DIAMOND = (
+    "class A:\n def f(self):\n  return 1\nclass X(A):\n pass\n"
+    "class Y(A):\n def f(self):\n  return 2\nclass B(X, Y):\n pass\nr = B().f()\n"
+)
+_CPP_OTHER_BASE = (
+    "struct A { virtual int f() {return 1;} }; struct X { virtual int f() {return 2;} }; "
+    "struct B : A, X {}; A* p = new B(); int r = p->f();"
+)
+_CPP_VIRTUAL_DIAMOND = (
+    "struct A { virtual int f() {return 1;} }; struct X : virtual A {}; "
+    "struct Y : virtual A { int f() override {return 2;} }; struct B : X, Y {}; "
+    "A* p = new B(); int r = p->f();"
+)
 _CPP_VIRTUAL_ONLY_IN_DERIVED = (
     "struct A { int f() {return 1;} }; struct B : A { virtual int f() {return 2;} };\n"
     "A* p = new B(); int r = p->f();"
@@ -386,6 +399,13 @@ _JAVA_STATIC = (
 @pytest.mark.parametrize(
     ("language", "code", "expected_owner", "dispatch"),
     [
+        pytest.param("c++", _CPP_OTHER_BASE, "A", "virtual", id="cpp_other_base"),
+        pytest.param("python", _PYTHON_DIAMOND, "Y", "unknown", id="python_single_override_diamond"),
+        pytest.param("c++", _CPP_VIRTUAL_DIAMOND, "Y", "virtual", id="cpp_virtual_diamond"),
+        pytest.param(
+            "c++", _CPP_VIRTUAL_DIAMOND.replace("A* p", "B* p"),
+            "Y", "virtual", id="cpp_virtual_diamond_lookup",
+        ),
         pytest.param(
             "java",
             "class A { int f() {return 1;} } class B extends A { int f() {return 2;} } "
@@ -837,6 +857,23 @@ _CPP_OVERRIDE = (
 @pytest.mark.parametrize(
     ("language", "code", "selected_owner", "diagnostic", "explained"),
     [
+        pytest.param(
+            "c++", _CPP_OTHER_BASE, "X", "call_owner_matches",
+            "метод класса X не переопределяет ни один метод класса A", id="cpp_other_base",
+        ),
+        pytest.param("c++", _CPP_VIRTUAL_DIAMOND, "Y", None, None, id="cpp_virtual_diamond"),
+        pytest.param(
+            "python", _PYTHON_DIAMOND, "A", "call_hidden_method",
+            "раньше встречается класс Y", id="python_single_override_diamond",
+        ),
+        pytest.param(
+            "c++", _CPP_VIRTUAL_DIAMOND.replace("A* p", "B* p"), "A", "call_hidden_method",
+            "раньше встречается класс Y", id="cpp_virtual_diamond_lookup",
+        ),
+        pytest.param(
+            "c++", _CPP_VIRTUAL_DIAMOND, "A", "call_owner_preferred",
+            "Для объекта типа B выполняется", id="cpp_virtual_diamond_base",
+        ),
         pytest.param("java", _JAVA_OVERRIDE, "B", None, None, id="java_object_class"),
         pytest.param(
             "java",
@@ -956,6 +993,8 @@ def test_main_checks_override_by_object_class(
         assert "implementation of method f" in str(texts["EN"])
         return
     assert explained in str(texts["RU"])
+    if code == _CPP_OTHER_BASE:
+        assert "method in class X does not override any method of A" in str(texts["EN"])
     if actual.uses_current_object and diagnostic == "call_owner_preferred":
         assert "same object of class B" in str(texts["EN"])
     if actual.fixed_dispatch and diagnostic != "call_hidden_method":

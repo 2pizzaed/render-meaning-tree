@@ -666,6 +666,7 @@ def test_find_correct_chooses_overload_like_meaning_tree(
         ("java", ("A, B", "B, A"), "f(new C(), new C());", None),
         ("java", ("int", "Integer"), "f(1);", "int"),
         ("java", ("int", "Integer"), "Integer v = 1; f(v);", "Integer"),
+        ("java", ("Integer", "Object"), "f(1);", "Integer"),
         ("java", ("long", "Integer"), "f(1);", None),
         ("java", ("Object", "int"), "Integer v = 1; f(v);", None),
         ("java", ("long", "boolean"), "Integer v = 1; f(v);", "long"),
@@ -684,7 +685,7 @@ def test_find_correct_chooses_overload_like_meaning_tree(
     ids=[
         "exact-java", "widening-java", "primitive-or-object-java", "only-conversion-java", "ancestor-java",
         "second-argument-java", "incomparable-java",
-        "exact-primitive-java", "exact-wrapper-java", "boxing-priority-java",
+        "exact-primitive-java", "exact-wrapper-java", "boxed-ancestor-java", "boxing-priority-java",
         "unboxing-priority-java", "unboxing-widening-java",
         "exact-cpp", "only-conversion-cpp", "reference-cpp", "const-variable-cpp",
         "temporary-cpp", "reference-conversion-cpp", "const-reference-cpp",

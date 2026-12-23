@@ -347,6 +347,9 @@ class _TypeSignatureBuilder:
                 object_class=object_class,
             )
         if self.code.language == "c++":
+            for owner in self.type_declarations:
+                if len(owner.parents) > 1:
+                    self._check_cpp_bases(owner)
             self._normalize_cpp_arguments()
         for type_ in self.registry.types.values():
             if type_.is_const and type_.name.startswith("const "):
@@ -357,6 +360,40 @@ class _TypeSignatureBuilder:
                     type_.parents = unqualified.parents.copy()
             type_.implicitly_casts_to.extend(type_.with_ancestors()[1:])
         self.conversions.populate(self.registry.types.values())
+
+    def _check_cpp_bases(self, owner: Type) -> None:
+        """Проверить единственность базовых подобъектов и конечных переопределений."""
+        ancestors = owner.with_ancestors()
+        virtual: dict[Type, bool] = {}
+        for derived in ancestors:
+            declaration = self.type_declarations.get(derived)
+            if not declaration:
+                continue
+            specs = declaration.get("parents")
+            if not isinstance(specs, list) or len(specs) != len(derived.parents):
+                self.registry.rejection_reasons.append(f"не удалось определить предков {derived.name}")
+                return
+            for base, spec in zip(derived.parents, specs, strict=True):
+                is_virtual = isinstance(spec, dict) and bool(spec.get("is_virtual"))
+                if base in virtual and not (virtual[base] and is_virtual):
+                    self.registry.rejection_reasons.append(
+                        f"у типа {owner.name} несколько подобъектов {base.name}"
+                    )
+                    return
+                virtual[base] = is_virtual
+
+        methods = [m for m in self.by_prototype.values() if m.owner in ancestors]
+        overridden = {base for method in methods for base in method.overrides}
+        final_bases: set[CallSignature] = set()
+        for method in methods:
+            if method in overridden:
+                continue
+            if not final_bases.isdisjoint(method.overrides):
+                self.registry.rejection_reasons.append(
+                    f"у типа {owner.name} нет единственного конечного переопределения {method.name}"
+                )
+                return
+            final_bases.update(method.overrides)
 
     def _python_mro_pairs(self) -> set[tuple[Type, Type]]:
         """Собрать общий для фрагмента порядок пар классов из MRO всех потомков."""

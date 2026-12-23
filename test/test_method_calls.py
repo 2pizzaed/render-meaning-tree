@@ -908,6 +908,10 @@ def test_java_interface_priority_skills(tmp_path: Path, receiver: str) -> None:
         ),
         pytest.param("c++", _CPP_VIRTUAL_DIAMOND, "Y", None, None, id="cpp_virtual_diamond"),
         pytest.param(
+            "c++", _CPP_VIRTUAL_DIAMOND.replace("A* p = new B(); int r = p->f();", "B b; X& x = b; A& a = x; a.f();"),
+            "Y", None, None, id="cpp_virtual_diamond_reference",
+        ),
+        pytest.param(
             "python", _PYTHON_DIAMOND, "A", "call_hidden_method",
             "раньше встречается класс Y", id="python_single_override_diamond",
         ),

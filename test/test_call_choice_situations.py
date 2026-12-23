@@ -41,6 +41,11 @@ _JAVA_SUBINTERFACE = (
     _JAVA_DEFAULT + "interface J extends I { default int f() {return 2;} } class B implements I, J {}"
 )
 _CPP_VIRTUAL = "struct A { virtual int f() {return 1;} }; struct B : A { int f() override {return 2;} };\n"
+_CPP_TWO_OVERRIDES = (
+    "struct A { virtual int f() {return 1;} }; "
+    "struct B : virtual A { int f() override {return 2;} }; "
+    "struct C : virtual A { int f() override {return 3;} }; "
+)
 _PYTHON_OVERRIDE = "class A:\n def f(self):\n  return 1\nclass B(A):\n def f(self):\n  return 2\n"
 _PYTHON_BRANCHES = _PYTHON_OVERRIDE + "class C(A):\n def f(self):\n  return 3\n"
 
@@ -224,6 +229,52 @@ SITUATIONS = [
         ),
         ["B.f()", "I.f()"],
         "при нескольких интерфейсах",
+    ),
+    _case(
+        "virtual_diamond_references-cpp",
+        "c++",
+        "struct Device { virtual int power() { return 10; } };\n"
+        "struct Printer : virtual Device { int power() override { return 30; } };\n"
+        "struct Scanner : virtual Device {}; struct AllInOne : Printer, Scanner {};\n"
+        "AllInOne machine; Printer& printer = machine; Scanner& scanner = machine;\n"
+        "Device& a = printer; Device& b = scanner; a.power(); b.power();",
+        ["Printer.power()", "Printer.power()"],
+    ),
+    _case(
+        "nonvirtual_diamond_references-cpp",
+        "c++",
+        _CPP_VIRTUAL + "struct C : A {}; struct D : B, C {};\n"
+        "D d; B& b = d; C& c = d; A& x = b; A& y = c; x.f(); y.f();",
+        ["B.f()", "A.f()"],
+        "несколько подобъектов",
+    ),
+    _case(
+        "mixed_diamond-cpp",
+        "c++",
+        _CPP_VIRTUAL + "struct C : virtual A {}; struct D : B, C {}; D d; C& c = d; A& a = c; a.f();",
+        ["A.f()"],
+        "несколько подобъектов",
+    ),
+    _case(
+        "resolved_overrides_diamond-cpp",
+        "c++",
+        _CPP_TWO_OVERRIDES + "struct D : B, C { int f() override {return 4;} }; A* p = new D(); p->f();",
+        ["D.f()"],
+    ),
+    _case(
+        "conflicting_overrides_diamond-cpp",
+        "c++",
+        _CPP_TWO_OVERRIDES + "struct D : B, C {}; A* p = new D(); p->f();",
+        [],
+        "нет единственного конечного переопределения",
+    ),
+    _case(
+        "qualified_multiple_bases-cpp",
+        "c++",
+        "struct A { int f() {return 1;} }; struct B {}; "
+        "struct D : A, B { int g() {return A::f();} }; D d; d.g();",
+        ["D.g()", "A.f()"],
+        "при нескольких базах",
     ),
     _case(
         "ambiguous_diamond-cpp",

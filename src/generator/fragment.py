@@ -57,9 +57,6 @@ def fragment_rejections(
                     f"{_at(code, node['id'])}класс объекта в вызове {name} не виден по коду, "
                     "а метод объявлен у потомка"
                 )
-    for type_ in registry.types.values():
-        if code.language == "c++" and len(type_.parents) > 1:
-            reasons.append(f"у типа {type_.name} несколько прямых предков, генератор пока поддерживает одного")
     for loop in code.ast.find_paths_by_type("loop", include_subtypes=True):
         node = code.ast.get(loop.id) or {}
         estimate = node.get("iteration_estimate")
@@ -95,6 +92,16 @@ def fragment_rejections(
         if call.call is None:
             continue
         if code.language == "c++":
+            function = call.call.ast_node.get("function")
+            if call.call.ast_node.get("qualifier") or (
+                isinstance(function, dict) and function.get("type") == "qualified_identifier"
+            ):
+                enclosing = enclosing_function(registry, call.call)
+                if (call.object_class and len(call.object_class.parents) > 1) or any(
+                    s.procedure_body is enclosing and s.owner and len(s.owner.parents) > 1
+                    for s in registry.call_signatures.values()
+                ):
+                    reasons.append(f"{_at(code, call.ast_id)}явный вызов предка при нескольких базах не поддерживается")
             rejection = _reference_rejection(registry, call)
             if rejection:
                 reasons.append(f"{_at(code, call.ast_id)}вызов {call.name}: {rejection}")

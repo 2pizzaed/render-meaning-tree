@@ -803,10 +803,22 @@ class CodeManager:
         if receiver.get("type") != "identifier" or not isinstance(receiver_id, int):
             return None
         if self.language == "c++":
-            # У объекта по значению класс задаёт объявление. real_type описывает инициализатор.
-            declared = self.expression_type_node(receiver_id)
-            if declared and declared["type"] not in {"pointer_type", "reference_type", "unknown_type"}:
-                return declared
+            # Ссылку нельзя перепривязать. У копии по значению класс задаёт объявление.
+            seen: set[int] = set()
+            while receiver_id not in seen:
+                seen.add(receiver_id)
+                declared = self.expression_type_node(receiver_id)
+                if not declared or declared["type"] in {"pointer_type", "unknown_type"}:
+                    break
+                if declared["type"] != "reference_type":
+                    return declared
+                declarator = self.variable_declarator(receiver_id)
+                source = declarator.get("rvalue") if declarator else None
+                if not isinstance(source, dict) or source.get("type") != "identifier":
+                    break
+                receiver_id = cast(Node, source)["id"]
+            else:
+                return None
         declarator = self.variable_declarator(receiver_id)
         if declarator and declarator.get("is_effectively_constant"):
             real_type = declarator.get("real_type")

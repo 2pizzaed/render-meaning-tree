@@ -7,7 +7,7 @@ from src.ast_managers import prepare_code
 from src.generator.pipeline import LearningProblemGeneratorPipeline
 from src.generator.serialization import registry_to_loqi
 from src.generator.utilities import code_snippet_to_registry
-from src.model.situation import MethodDispatchKind, TypeKind
+from src.model.situation import MethodDispatchKind, TypeKind, ValueCategory
 from src.serialization.loqi import LoqiEnumLiteral
 from src.tpg_domain import ReasoningResult, query_expression, validate_domain_loqi
 from src.types import SupportedProgrammingLanguage
@@ -120,6 +120,19 @@ def test_void_none_and_qualified_primitive_pointer_types(tmp_path: Path) -> None
     assert signature.arguments[0].type is None
     assert signature.return_type.domain_id == "type_none"
     assert not signature.return_type.is_primitive
+
+
+def test_cpp_this_argument_keeps_its_pointer_type_before_conversion() -> None:
+    registry = code_snippet_to_registry(
+        "struct A {}; int f(A* value) { return 1; }\n"
+        "struct B : A { int run() { B* p = this; f(p); return f(this); } };\n"
+        "B object; object.run();",
+        language="c++",
+        mode="full",
+    )
+    arguments = [s.arguments[0] for s in registry.call_signatures.values() if s.call and s.name == "f"]
+    assert [a.type for a in arguments] == [registry.types["B*"]] * 2
+    assert {a.value_category for a in arguments} == {ValueCategory.LVALUE, ValueCategory.RVALUE}
 
 
 def test_cpp_parameters_keep_pointee_const_separate_from_pointer_const(tmp_path: Path) -> None:

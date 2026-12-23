@@ -143,6 +143,7 @@ class _TypeSignatureBuilder:
         }
         self.methods: dict[str, dict[_MethodKey, bool]] = {}
         self.by_prototype: dict[int, CallSignature] = {}
+        self.this_targets: dict[int, Node] = {}
         self.type_declarations: dict[Type, Node] = {}
 
     def _standard_type(self, node: Node) -> tuple[str, str] | None:
@@ -544,8 +545,9 @@ class _TypeSignatureBuilder:
         abstract = declaration["type"] == "method_declaration" and "abstract" in _modifiers(declaration)
         if procedure_body is None and not abstract:
             return
-        owner = self._type(self.code.procedure_owner_type(declaration))
-        prototype = next(
+        owner_node: Node | None = self.code.procedure_owner_type(declaration)
+        owner = self._type(owner_node)
+        prototype = declaration if declaration["type"] == "method_declaration" else next(
             (
                 node
                 for node in self.procedures
@@ -599,9 +601,15 @@ class _TypeSignatureBuilder:
             return_type=self._type(_node(declaration.get("return_type"))),
             procedure_body=procedure_body,
             is_abstract=abstract,
+            is_const_method="const" in modifiers,
         )
         self.registry.call_signatures[signature.ast_id] = signature
         self.by_prototype[prototype["id"]] = signature
+        if self.code.language == "c++" and definition and owner_node:
+            if signature.is_const_method:
+                # Отдельный ID для const B, чтобы не подменить B в кеше типов.
+                owner_node = {**owner_node, "id": declaration["id"], "is_const": True}
+            self.this_targets[definition["id"]] = owner_node
 
     def _expression_type(self, node: Node | None) -> Type | None:
         """Найти тип аргумента по AST и объявлениям, не подменяя его типом параметра."""
@@ -611,6 +619,16 @@ class _TypeSignatureBuilder:
             if (type_ := self._type(_node(node.get(field)))) is not None:
                 return type_
         match node["type"]:
+            case "self_reference" if self.code.language == "c++":
+                path = self.code.ast.get_path(node["id"])
+                method = path and path.find_first_parent(lambda p: p.id in self.this_targets)
+                if method is None:
+                    return None
+                type_node: Node = {
+                    "id": node["id"],
+                    "type": "pointer_type",
+                    "target_type": self.this_targets[method.id],
+                }
             case "identifier" | "self_reference":
                 return self._type(self.code.expression_type_node(node["id"]))
             case "parenthesized_expression":
@@ -628,7 +646,7 @@ class _TypeSignatureBuilder:
                     else None
                 )
             case "int_literal":
-                type_node: Node = {
+                type_node = {
                     "id": node["id"],
                     "type": "int_type",
                     "size": 64 if node.get("is_long") else 32,
@@ -658,7 +676,7 @@ class _TypeSignatureBuilder:
                     return ValueCategory.LVALUE
             case "string_literal":
                 return ValueCategory.LVALUE
-            case "int_literal" | "float_literal" | "bool_literal" | "char_literal":
+            case "self_reference" | "int_literal" | "float_literal" | "bool_literal" | "char_literal":
                 return ValueCategory.RVALUE
             case "parenthesized_expression":
                 if (inner := _node(node.get("expression"))) is not None:

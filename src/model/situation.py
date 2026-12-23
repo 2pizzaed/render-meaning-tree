@@ -120,6 +120,7 @@ class CallSignature:
     hides: list[CallSignature] = field(default_factory=list)
     is_abstract: bool = False
     overrides: list[CallSignature] = field(default_factory=list)
+    is_const_method: bool = False
 
     @property
     def uses_current_object(self) -> bool:

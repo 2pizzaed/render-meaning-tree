@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from src.ast_managers import CodeManager, ast_type_name
 from src.generator.helpers.call_graph import (
     call_graph,
@@ -130,9 +132,12 @@ def fragment_rejections(
 
 def _reference_rejection(registry: SituationRegistry, call: CallSignature) -> str | None:
     """Отклонить вызов, если после нормализации нельзя надёжно выбрать перегрузку."""
+    if call.declared_owner and call.declared_owner.unqualified:
+        call = replace(call, declared_owner=call.declared_owner.unqualified)
     owners = call.declared_owner.with_ancestors() if call.declared_owner else [None]
     hidden = registry.hidden_definitions(call)
     seen: dict[tuple[Type | None, ...], tuple[bool | None, ...]] = {}
+    methods: dict[tuple[Type, tuple[Type | None, ...]], bool] = {}
     for formal in registry.call_signatures.values():
         if (
             formal.call is not None
@@ -148,6 +153,11 @@ def _reference_rejection(registry: SituationRegistry, call: CallSignature) -> st
         if types in seen and seen[types] != qualifiers:
             return "определения различаются только ссылкой или const"
         seen[types] = qualifiers
+        if formal.owner is not None:
+            key = formal.owner, types
+            if key in methods and methods[key] != formal.is_const_method:
+                return "методы различаются только константностью"
+            methods[key] = formal.is_const_method
         for actual, parameter in zip(call.arguments, formal.arguments, strict=False):
             if not parameter.passed_by_explicit_reference or parameter.is_const:
                 continue

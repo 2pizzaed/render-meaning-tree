@@ -518,6 +518,42 @@ SITUATIONS = [
         ["Main.f(B)"],
     ),
     _case(
+        "this_argument-cpp",
+        "c++",
+        "struct A {}; int f(A* value) { return 1; }\n"
+        "class B : private A { public: int run() { return f(this); } };\n"
+        "B object; object.run();",
+        ["B.run()", "f(A*)"],
+    ),
+    _case(
+        "const_this_argument-cpp",
+        "c++",
+        "struct B { int f(B* p) const {return 1;} int f(const B* p) const {return 2;} "
+        "int run() const {return f(this);} int other() {return f(this);} }; B b; b.run(); b.other();",
+        ["B.run()", "B.f(const B*)", "B.other()", "B.f(B*)"],
+    ),
+    _case(
+        "const_method_overloads-cpp",
+        "c++",
+        "struct B { int get() {return 1;} int get() const {return 2;} }; B b; b.get();",
+        ["B.get()"],
+        "методы различаются только константностью",
+    ),
+    _case(
+        "const_method_overloads_reference-cpp",
+        "c++",
+        "struct B { int get() const {return 1;} int get() {return 2;} }; B b; const B& c = b; c.get();",
+        ["B.get()"],
+        "методы различаются только константностью",
+    ),
+    _case(
+        "hidden_const_method_overloads-cpp",
+        "c++",
+        "struct A { int get() {return 1;} int get() const {return 2;} }; "
+        "struct B : A { int get() {return 3;} }; B b; b.get();",
+        ["B.get()"],
+    ),
+    _case(
         "nearest_ancestor-cpp",
         "c++",
         "struct A {}; struct B : A {}; struct C : B {};\nint f(A* x) {return 1;} int f(B* x) {return 2;}\n"

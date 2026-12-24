@@ -2032,6 +2032,8 @@ def test_explicit_type_constraint_in_both_graphs(
         ("int", "bool", "compatible", False),
         ("int", "float", "strict", False),
         ("bool", "int", "strict", None),
+        ("bool", "int", "different", True),
+        ("int", "int", "different", False),
         (None, "int", "compatible", None),
         ("int", None, "compatible", None),
     ],
@@ -2059,7 +2061,8 @@ def test_interruption_type_match_in_both_graphs(
     cond.parent.end_action().effects = EffectDeclaration(interruption_stop=InterruptionType.RETURN)
     for transition in cond.parent.rule.transitions:
         if transition.from_role == "cond":
-            mode = match if transition.to_role == "if_branch" else "none"
+            fallback = "strict" if match == "different" else "none"
+            mode = match if transition.to_role == "if_branch" else fallback
             transition.constraints = ConstraintsDeclaration.from_dict(
                 {
                     "interruption_mode": "return",
@@ -2094,7 +2097,13 @@ def test_interruption_type_match_in_both_graphs(
         assert any(f"on line {line}" in msg and source in msg and target in msg for msg in en), en
         assert "прерыван" not in " ".join(ru).lower()
         assert "interruption" not in " ".join(en).lower()
-        if source == "bool" and target == "int":
+        if match == "different" and source == "bool" and correct:
+            assert any("различаются" in msg for msg in ru), ru
+            assert any("differ" in msg for msg in en), en
+        elif match == "different" and source == target and not correct:
+            assert any("должны различаться" in msg for msg in ru), ru
+            assert any("requires different types" in msg for msg in en), en
+        elif match == "compatible" and source == "bool" and target == "int":
             assert any("bool наследует int" in msg for msg in ru), ru
             assert any("bool inherits from int" in msg for msg in en), en
     del registry.variables["A"]

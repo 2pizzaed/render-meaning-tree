@@ -331,6 +331,7 @@ lambda hasTypeConstraint(c: Constraint) =
 // Тип прерывания может быть потомком типа действия. Обратное неверно.
 lambda interruptionTypeFits(c: Constraint, actual: Type, expected: Type) =
     if (c.interruption_type_match == TypeMatchingKind:strict) (actual == expected)
+    else if (c.interruption_type_match == TypeMatchingKind:different) (actual != expected)
     else ((actual == expected or actual=>inheritedFrom(expected)) ==
         (c.interruption_type_match == TypeMatchingKind:compatible));
 

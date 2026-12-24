@@ -273,6 +273,7 @@ lambda hasTypeConstraint(c: Constraint) =
 // Тип прерывания может быть потомком типа действия. Обратное неверно.
 lambda interruptionTypeFits(c: Constraint, actual: Type, expected: Type) =
     if (c.interruption_type_match == TypeMatchingKind:strict) (actual == expected)
+    else if (c.interruption_type_match == TypeMatchingKind:different) (actual != expected)
     else ((actual == expected or actual=>inheritedFrom(expected)) ==
         (c.interruption_type_match == TypeMatchingKind:compatible));
 
@@ -1065,6 +1066,15 @@ fragment checkLevel(C: ConcreteConstruct) {
                                 EN.explanation = "The ${A} requires exactly ${expectedType.name}. The value has type ${actualType.name}." ;
                             ];
                         };
+                        ask (forAny TransitionSpec t {
+                            needsTypeComparison($t, Dp, Da) and
+                            $t->hasConstraints.interruption_type_match == TypeMatchingKind:different
+                        }) out false else {
+                            conclude: error [
+                                RU.explanation = "Для выполнения ${A}[case='р'] типы должны различаться. Оба значения имеют тип ${actualType.name}." ;
+                                EN.explanation = "The ${A} requires different types. Both values have type ${actualType.name}." ;
+                            ];
+                        };
                         ask (actualType == expectedType) out false else {
                             conclude: error [
                                 RU.explanation = "Для выполнения ${A}[case='р'] типы должны быть несовместимы. Здесь оба значения имеют тип ${actualType.name}." ;
@@ -1113,6 +1123,16 @@ fragment checkLevel(C: ConcreteConstruct) {
                     conclude: correct [
                         RU.explanation = "Тип значения совпадает с требуемым типом ${expectedType.name}, поэтому выполняется ${A}." ;
                         EN.explanation = "The value has the required type ${expectedType.name}, so the ${A} runs." ;
+                    ];
+                };
+                ask (forAny TransitionSpec t {
+                    checksInterruptionType($t, Dp, Da) and
+                    $t->hasConstraints.interruption_type_match == TypeMatchingKind:different and
+                    typeOk($t, Dp, P) and conditionOk($t, Dp, P)
+                }) out false else {
+                    conclude: correct [
+                        RU.explanation = "Типы ${actualType.name} и ${expectedType.name} различаются, поэтому выполняется ${A}." ;
+                        EN.explanation = "The types ${actualType.name} and ${expectedType.name} differ, so the ${A} runs." ;
                     ];
                 };
                 ask (actualType=>inheritedFrom(expectedType)) out false else {

@@ -36,6 +36,7 @@ class TypeMatchingKind(StrEnum):
     ANY = "any"
     NONE = "none"
     STRICT = "strict"
+    DIFFERENT = "different"
     COMPATIBLE = "compatible"
 
 

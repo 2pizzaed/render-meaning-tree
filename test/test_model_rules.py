@@ -1,4 +1,9 @@
+import json
+from pathlib import Path
+
 import pytest
+import yaml
+from jsonschema import Draft202012Validator
 
 from src.json_property_path import ResolvedJSONPath
 from src.model.rules import (
@@ -16,6 +21,13 @@ from src.model.rules import (
     locate_construct_declaration_by_ast_node,
 )
 from src.types import JSON, Node
+
+
+def test_constructs_match_schema() -> None:
+    schema = json.loads(Path("schemas/constructs.schema.json").read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    rules = yaml.safe_load(Path("src/resources/constructs.yml").read_text(encoding="utf-8"))
+    Draft202012Validator(schema).validate(rules)
 
 
 def test_identification_resolve_json_ignores_parent_origin_for_property_path():

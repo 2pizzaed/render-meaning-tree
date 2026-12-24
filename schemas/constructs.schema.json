@@ -659,12 +659,26 @@
           "type": "string",
           "enum": [
             "any",
-            "no_interruption",
+            "none",
             "break",
             "continue",
             "return",
             "exception"
           ]
+        },
+        "interruption_type_match": {
+          "description": "Сравнение типа активного прерывания с типом значения действия-источника.",
+          "enum": ["any", "strict", "different", "compatible", "none"],
+          "default": "any"
+        },
+        "allowed_for": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "additionalProperties": {
+            "enum": ["strict", "compatible"]
+          }
         }
       },
       "additionalProperties": false
@@ -774,6 +788,10 @@
           "description": "Тип структуры (не больше одного) и флаги конструкта словами через точку (docs/domain.md, «Виды действий и конструктов»).",
           "type": "string",
           "pattern": "^(statement|program|block|case_block|alternative|loop|try_catch|call|function|method|static_method|constructor|destructor|throw|inline|compound|typed|implicit|noop)(\\.(statement|program|block|case_block|alternative|loop|try_catch|call|function|method|static_method|constructor|destructor|throw|inline|compound|typed|implicit|noop))*$"
+        },
+        "implicit_end_action": {
+          "$ref": "#/$defs/roleTarget",
+          "not": { "enum": ["BEGIN", "END"] }
         },
         "preorder": {
           "description": "The construct is unfolded before the action that spawns it: that action is appended to the trace after the construct's END (nested calls run first).",

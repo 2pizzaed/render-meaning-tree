@@ -262,12 +262,10 @@ lambda interruptionOk(t: TransitionSpec, S: TraceState) =
     t->hasConstraints.interruption_mode == S.interruption_mode or
     t->hasConstraints.interruption_mode == InterruptionType:any;
 
-lambda checksInterruptionType(fromA: ConcreteAction, toA: ConcreteAction) =
-    forAny TransitionSpec t {
-        transitionLeads($t, fromA, toA, fromA->belongsTo) and
-        $t=>hasConstraints() and $t->hasConstraints.interruption_mode == S.interruption_mode and
-        $t->hasConstraints.interruption_type_match != TypeMatchingKind:any
-    };
+lambda checksInterruptionType(t: TransitionSpec, fromA: ConcreteAction, toA: ConcreteAction) =
+    transitionLeads(t, fromA, toA, fromA->belongsTo) and
+    t=>hasConstraints() and t->hasConstraints.interruption_mode == S.interruption_mode and
+    t->hasConstraints.interruption_type_match != TypeMatchingKind:any;
 
 lambda hasTypeConstraint(c: Constraint) =
     c=>allowedFor() or c.interruption_type_match != TypeMatchingKind:any;
@@ -278,12 +276,13 @@ lambda interruptionTypeFits(c: Constraint, actual: Type, expected: Type) =
     else ((actual == expected or actual=>inheritedFrom(expected)) ==
         (c.interruption_type_match == TypeMatchingKind:compatible));
 
+lambda allowedTypeFits(c: Constraint, v: SemanticValue) =
+    v=>hasType() and (not c=>allowedFor() or c=>allowedFor(v->hasType) or forAny Type base {
+        c=>allowedFor<TypeMatchingKind:compatible>($base) and v->hasType=>inheritedFrom($base)
+    });
+
 lambda typeFits(c: Constraint, v: SemanticValue) =
-    v=>hasType() and (not c=>allowedFor() or
-        c=>allowedFor(v->hasType) or forAny Type base {
-            c=>allowedFor<TypeMatchingKind:compatible>($base) and v->hasType=>inheritedFrom($base)
-        }
-    ) and (c.interruption_type_match == TypeMatchingKind:any or
+    allowedTypeFits(c, v) and (c.interruption_type_match == TypeMatchingKind:any or
         S=>hasInterruptionSemantic() and S->hasInterruptionSemantic=>hasType() and
         interruptionTypeFits(c, S->hasInterruptionSemantic->hasType, v->hasType)
     );
@@ -291,6 +290,11 @@ lambda typeFits(c: Constraint, v: SemanticValue) =
 // Значение текущего акта уже помечено использованным. Отложенная роль ещё ждёт своего значения.
 lambda transitionValue(fromA: ConcreteAction, cur: TraceAct) =
     if (cur->hasAction == fromA and cur=>hasValue()) cur->hasValue else findUnusedValue(fromA);
+
+// Объясняем сравнение двух типов, только если список допустимых типов сам не исключил переход.
+lambda needsTypeComparison(t: TransitionSpec, fromA: ConcreteAction, toA: ConcreteAction) =
+    checksInterruptionType(t, fromA, toA) and (not t->hasConstraints=>allowedFor() or
+        fromA=>hasValue() and allowedTypeFits(t->hasConstraints, transitionValue(fromA, P)));
 
 lambda typeOk(t: TransitionSpec, fromA: ConcreteAction, cur: TraceAct) =
     not t=>hasConstraints() or not hasTypeConstraint(t->hasConstraints) or (
@@ -1010,10 +1014,41 @@ fragment checkLevel(C: ConcreteConstruct) {
                 ask (forAny TransitionSpec t {
                     transitionLeads($t, Dp, Da, C) and interruptionOk($t, S) and typeOk($t, Dp, P)
                 }) out true else {
-                    ask (checksInterruptionType(Dp, Da)) out false else {
+                    ask (forAny TransitionSpec t { needsTypeComparison($t, Dp, Da) }) out false else {
+                        ask (S=>hasInterruptionSemantic() and S->hasInterruptionSemantic=>hasType() and
+                            Dp=>hasValue() and transitionValue(Dp, P)=>hasType()
+                        ) out true else {
+                            conclude: error [
+                                RU.explanation = "Для выполнения ${A}[case='р'] нужно сравнить два типа. Один из них неизвестен." ;
+                                EN.explanation = "The ${A} requires a comparison of two types. At least one of them is unknown." ;
+                            ];
+                        };
+                        var actualType: Type = S->hasInterruptionSemantic->hasType;
+                        var expectedType: Type = transitionValue(Dp, P)->hasType;
+                        ask (forAny TransitionSpec t {
+                            needsTypeComparison($t, Dp, Da) and
+                            $t->hasConstraints.interruption_type_match == TypeMatchingKind:strict
+                        }) out false else {
+                            conclude: error [
+                                RU.explanation = "Для выполнения ${A}[case='р'] нужен именно тип ${expectedType.name}. Получено значение типа ${actualType.name}." ;
+                                EN.explanation = "The ${A} requires exactly ${expectedType.name}. The value has type ${actualType.name}." ;
+                            ];
+                        };
+                        ask (actualType == expectedType) out false else {
+                            conclude: error [
+                                RU.explanation = "Для выполнения ${A}[case='р'] типы должны быть несовместимы. Здесь оба значения имеют тип ${actualType.name}." ;
+                                EN.explanation = "The ${A} requires incompatible types. Both types are ${actualType.name}." ;
+                            ];
+                        };
+                        ask (actualType=>inheritedFrom(expectedType)) out false else {
+                            conclude: error [
+                                RU.explanation = "Для выполнения ${A}[case='р'] типы должны быть несовместимы. Тип ${actualType.name} наследует ${expectedType.name}, поэтому типы совместимы." ;
+                                EN.explanation = "The ${A} requires incompatible types. Type ${actualType.name} inherits from ${expectedType.name}, so the types are compatible." ;
+                            ];
+                        };
                         conclude: error [
-                            RU.explanation = "Для выполнения ${A}[case='р'] нужно сравнить тип прерывания с типом значения ${Dp}[case='р']. Результат сравнения не допускает выбранное действие." ;
-                            EN.explanation = "The type carried by the interruption is compared with the value type of the ${Dp}. The result does not allow the ${A} to run." ;
+                            RU.explanation = "Для выполнения ${A}[case='р'] нужен тип ${expectedType.name} или его потомок. Значение имеет тип ${actualType.name}, который не наследует ${expectedType.name}." ;
+                            EN.explanation = "The ${A} requires ${expectedType.name} or a subtype. The value has type ${actualType.name}, which does not inherit from ${expectedType.name}." ;
                         ];
                     };
                     conclude: error [
@@ -1038,10 +1073,26 @@ fragment checkLevel(C: ConcreteConstruct) {
                 ];
             };
             // Засчитываем умение, определившее переход: прерывание, значение условия или порядок.
-            ask (checksInterruptionType(Dp, Da)) out false else {
+            ask (forAny TransitionSpec t {
+                checksInterruptionType($t, Dp, Da) and typeOk($t, Dp, P) and conditionOk($t, Dp, P)
+            }) out false else {
+                var actualType: Type = S->hasInterruptionSemantic->hasType;
+                var expectedType: Type = transitionValue(Dp, P)->hasType;
+                ask (actualType == expectedType) out false else {
+                    conclude: correct [
+                        RU.explanation = "Тип значения совпадает с требуемым типом ${expectedType.name}, поэтому выполняется ${A}." ;
+                        EN.explanation = "The value has the required type ${expectedType.name}, so the ${A} runs." ;
+                    ];
+                };
+                ask (actualType=>inheritedFrom(expectedType)) out false else {
+                    conclude: correct [
+                        RU.explanation = "Тип ${actualType.name} наследует ${expectedType.name}. Значение подходит, поэтому выполняется ${A}." ;
+                        EN.explanation = "Type ${actualType.name} inherits from ${expectedType.name}. The value is compatible, so the ${A} runs." ;
+                    ];
+                };
                 conclude: correct [
-                    RU.explanation = "Сравнение типа прерывания с типом значения ${Dp}[case='р'] разрешает выполнить ${A}." ;
-                    EN.explanation = "Comparing the type carried by the interruption with the value type of the ${Dp} allows the ${A} to run." ;
+                    RU.explanation = "Тип ${actualType.name} отличается от ${expectedType.name} и не наследует его. Поэтому выполняется ${A}." ;
+                    EN.explanation = "Type ${actualType.name} differs from ${expectedType.name} and does not inherit from it. Therefore, the ${A} runs." ;
                 ];
             };
             ask (S.interruption_mode != InterruptionType:none) out false else {
@@ -1974,7 +2025,7 @@ tpg CtrlFlow_check(S: TraceState, P: TraceAct, A: ConcreteAction, V: SemanticVal
     // Шаг 3.2: явный переход по типу прерывания проверяем на шаге 5 наряду с другими ограничениями.
     ask (
         S.interruption_mode != InterruptionType:none and
-        not checksInterruptionType(P->hasAction, A) and
+        not forAny TransitionSpec t { checksInterruptionType($t, P->hasAction, A) } and
         not (
             A->derivedFrom.role == "END" and
             isConstructOpen(A->belongsTo) and

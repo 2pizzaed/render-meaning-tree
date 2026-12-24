@@ -46,6 +46,7 @@ from src.helpers.tpg.explanations import (
     collect_explanations_from_trace,
     flatten_explanation_texts,
 )
+from src.helpers.tpg.loqi_values import LoqiPropertyResolver
 from src.model.rules import ConstraintsDeclaration, EffectDeclaration, InterruptionType
 from src.model.situation import Action, SemanticValue, TraceAct, Type, TypeKind
 from src.tpg_domain import ReasoningResult
@@ -2060,7 +2061,11 @@ def test_interruption_type_match_in_both_graphs(
         if transition.from_role == "cond":
             mode = match if transition.to_role == "if_branch" else "none"
             transition.constraints = ConstraintsDeclaration.from_dict(
-                {"interruption_mode": "return", "interruption_type_match": mode}
+                {
+                    "interruption_mode": "return",
+                    "interruption_type_match": mode,
+                    "allowed_for": {"type_float": "strict"} if target == "float" else {},
+                }
             )
             transition.effects = EffectDeclaration(interruption_stop=InterruptionType.RETURN)
     branch = _role_action(registry, 3, "if_branch")
@@ -2070,21 +2075,28 @@ def test_interruption_type_match_in_both_graphs(
         _solve_find_correct_once(tmp_path, registry)
         assert registry.trace_acts[-1].action is _role_action(registry, 6, "next")
         return
-    registry.variables["A"] = other if accepted else branch
-    wrong = solve_pipeline_reasoning(
-        tmp_path, registry, model_dir=Path("domain"), json_trace=True, restore_exported_trace=False
-    ).result
-    assert wrong.result is False and not wrong.exceptions
-    assert isinstance(wrong.trace, dict)
-    tree = collect_explanations_from_trace(ExplanationType.ERROR, wrong.trace)
-    ru = flatten_explanation_texts(tree, loc_code="RU", variables={})
-    en = flatten_explanation_texts(tree, loc_code="EN", variables={})
-    assert any("тип прерывания" in line and "на строке" in line for line in ru), ru
-    assert any("interruption" in line and "on line" in line for line in en), en
+    assert source and target
     expected = branch if accepted else other
-    registry.variables["A"] = expected
-    right = _run_check(tmp_path, registry)
-    assert right.result is True and not right.exceptions
+    properties = LoqiPropertyResolver(Path("domain/tag_python.loqi").read_text(encoding="utf-8"), "")
+    for action, line in ((branch, 3), (other, 5)):
+        registry.variables["A"] = action
+        result = solve_pipeline_reasoning(
+            tmp_path, registry, model_dir=Path("domain"), json_trace=True, restore_exported_trace=False
+        ).result
+        correct = action is expected
+        assert result.result is correct and not result.exceptions
+        assert isinstance(result.trace, dict)
+        kind = ExplanationType.HINT if correct else ExplanationType.ERROR
+        tree = collect_explanations_from_trace(kind, result.trace)
+        ru = flatten_explanation_texts(tree, loc_code="RU", variables={}, properties=properties)
+        en = flatten_explanation_texts(tree, loc_code="EN", variables={}, properties=properties)
+        assert any(f"на строке {line}" in msg and source in msg and target in msg for msg in ru), ru
+        assert any(f"on line {line}" in msg and source in msg and target in msg for msg in en), en
+        assert "прерыван" not in " ".join(ru).lower()
+        assert "interruption" not in " ".join(en).lower()
+        if source == "bool" and target == "int":
+            assert any("bool наследует int" in msg for msg in ru), ru
+            assert any("bool inherits from int" in msg for msg in en), en
     del registry.variables["A"]
     _solve_find_correct_once(tmp_path, registry)
     assert registry.trace_acts[-1].action is expected

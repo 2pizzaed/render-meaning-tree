@@ -188,6 +188,7 @@ def test_serialize_loqi_construct_links_transitions_to_existing_actions() -> Non
         obj constraint_true_none : Constraint {
             condition_value = OptionalBool:`true`;
             interruption_mode = InterruptionType:none;
+            interruption_type_match = TypeMatchingKind:any;
         }
 
         obj effect_break_add_frame : Effect {
@@ -578,17 +579,35 @@ def test_type_constraints_keep_parameters_separate_from_relationship_names() -> 
     assert "allowedFor<TypeMatchingKind:compatible>(type_object);" in rendered
 
 
-@pytest.mark.parametrize("invalid", [["type_int"], {"a);": "strict"}, {"type_int": "unknown"}])
-def test_invalid_type_constraint_is_rejected(invalid: object) -> None:
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        {"allowed_for": ["type_int"]},
+        {"allowed_for": {"a);": "strict"}},
+        {"allowed_for": {"type_int": "unknown"}},
+        {"allowed_for": {"type_int": "any"}},
+        {"allowed_for": {"type_int": "none"}},
+        {"interruption_type_match": "unknown"},
+    ],
+)
+def test_invalid_type_constraint_is_rejected(invalid: dict[str, object]) -> None:
     with pytest.raises(ValueError):
-        ConstraintsDeclaration.from_dict({"allowed_for": invalid})
+        ConstraintsDeclaration.from_dict(invalid)
 
 
-def test_serialize_loqi_omits_missing_constraint_fields() -> None:
+@pytest.mark.parametrize("match", TypeMatchingKind)
+def test_interruption_type_match_is_exported(match: TypeMatchingKind) -> None:
+    constraint = ConstraintsDeclaration.from_dict({"interruption_type_match": match.value})
+    assert constraint is not None
+    assert f"interruption_type_match = TypeMatchingKind:{match.value};" in serialize_loqi(constraint)
+
+
+def test_serialize_loqi_default_constraint_fields() -> None:
     rendered = serialize_loqi(ConstraintsDeclaration(condition_value=None))
 
     assert "condition_value = OptionalBool:`null`;" in rendered
     assert "interruption_mode = InterruptionType:any;" in rendered
+    assert "interruption_type_match = TypeMatchingKind:any;" in rendered
 
 
 def test_serialize_loqi_renders_rule_enum_objects_as_loqi_enums() -> None:

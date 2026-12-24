@@ -33,6 +33,8 @@ class InterruptionType(StrEnum):
 
 
 class TypeMatchingKind(StrEnum):
+    ANY = "any"
+    NONE = "none"
     STRICT = "strict"
     COMPATIBLE = "compatible"
 
@@ -285,14 +287,18 @@ class ConstraintsDeclaration:
     condition_value: bool | None = None
     interruption_mode: InterruptionType | None = None
     allowed_for: dict[str, TypeMatchingKind] = field(default_factory=dict)
+    interruption_type_match: TypeMatchingKind = TypeMatchingKind.ANY
 
     def __post_init__(self) -> None:
         self.interruption_mode = _coerce_interruption_type(self.interruption_mode)
+        self.interruption_type_match = TypeMatchingKind(self.interruption_type_match)
         if not isinstance(self.allowed_for, dict):
             raise ValueError("allowed_for must map type IDs to matching kinds")
-        for type_id in self.allowed_for:
+        for type_id, match in self.allowed_for.items():
             if not isinstance(type_id, str) or not type_id.isidentifier():
                 raise ValueError(f"Invalid type ID in allowed_for: {type_id!r}")
+            if match not in (TypeMatchingKind.STRICT, TypeMatchingKind.COMPATIBLE):
+                raise ValueError(f"Invalid matching kind in allowed_for: {match!r}")
         self.allowed_for = {
             type_id: TypeMatchingKind(match) for type_id, match in self.allowed_for.items()
         }
@@ -305,6 +311,7 @@ class ConstraintsDeclaration:
             condition_value=data.get("condition_value"),
             interruption_mode=_coerce_interruption_type(data.get("interruption_mode")),
             allowed_for=data.get("allowed_for", {}),
+            interruption_type_match=data.get("interruption_type_match", TypeMatchingKind.ANY),
         )
 
 

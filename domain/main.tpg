@@ -262,12 +262,30 @@ lambda interruptionOk(t: TransitionSpec, S: TraceState) =
     t->hasConstraints.interruption_mode == S.interruption_mode or
     t->hasConstraints.interruption_mode == InterruptionType:any;
 
-// Точное совпадение разрешено в обоих режимах. Приведения типов здесь не учитываются.
+lambda checksInterruptionType(fromA: ConcreteAction, toA: ConcreteAction) =
+    forAny TransitionSpec t {
+        transitionLeads($t, fromA, toA, fromA->belongsTo) and
+        $t=>hasConstraints() and $t->hasConstraints.interruption_mode == S.interruption_mode and
+        $t->hasConstraints.interruption_type_match != TypeMatchingKind:any
+    };
+
+lambda hasTypeConstraint(c: Constraint) =
+    c=>allowedFor() or c.interruption_type_match != TypeMatchingKind:any;
+
+// Тип прерывания может быть потомком типа действия. Обратное неверно.
+lambda interruptionTypeFits(c: Constraint, actual: Type, expected: Type) =
+    if (c.interruption_type_match == TypeMatchingKind:strict) (actual == expected)
+    else ((actual == expected or actual=>inheritedFrom(expected)) ==
+        (c.interruption_type_match == TypeMatchingKind:compatible));
+
 lambda typeFits(c: Constraint, v: SemanticValue) =
-    v=>hasType() and (
+    v=>hasType() and (not c=>allowedFor() or
         c=>allowedFor(v->hasType) or forAny Type base {
             c=>allowedFor<TypeMatchingKind:compatible>($base) and v->hasType=>inheritedFrom($base)
         }
+    ) and (c.interruption_type_match == TypeMatchingKind:any or
+        S=>hasInterruptionSemantic() and S->hasInterruptionSemantic=>hasType() and
+        interruptionTypeFits(c, S->hasInterruptionSemantic->hasType, v->hasType)
     );
 
 // Значение текущего акта уже помечено использованным. Отложенная роль ещё ждёт своего значения.
@@ -275,7 +293,7 @@ lambda transitionValue(fromA: ConcreteAction, cur: TraceAct) =
     if (cur->hasAction == fromA and cur=>hasValue()) cur->hasValue else findUnusedValue(fromA);
 
 lambda typeOk(t: TransitionSpec, fromA: ConcreteAction, cur: TraceAct) =
-    not t=>hasConstraints() or not t->hasConstraints=>allowedFor() or (
+    not t=>hasConstraints() or not hasTypeConstraint(t->hasConstraints) or (
         fromA=>hasValue() and typeFits(t->hasConstraints, transitionValue(fromA, cur))
     );
 
@@ -283,7 +301,7 @@ lambda typeOk(t: TransitionSpec, fromA: ConcreteAction, cur: TraceAct) =
 lambda conditionOk(t: TransitionSpec, fromA: ConcreteAction, cur: TraceAct) =
     not t=>hasConstraints() or
     not hasConditionValue(fromA) or
-    (t->hasConstraints=>allowedFor() and t->hasConstraints.condition_value == OptionalBool:`null`) or
+    (hasTypeConstraint(t->hasConstraints) and t->hasConstraints.condition_value == OptionalBool:`null`) or
     transitionValue(fromA, cur).bool_value == t->hasConstraints.condition_value;
 
 // Декомпозиция, п. 7; шаг 5.2.2.2: обе роли ведут сразу в завершение — это альтернативные ветви.
@@ -849,7 +867,7 @@ fragment checkLevel(C: ConcreteConstruct) {
                     ask (forAny TraceAct branch {
                         inCurrentActivation($branch, C) and $branch->hasAction == Dp and
                         $branch=>hasTransition() and $branch->hasTransition=>hasConstraints() and
-                        $branch->hasTransition->hasConstraints=>allowedFor()
+                        hasTypeConstraint($branch->hasTransition->hasConstraints)
                     }) out false else {
                         conclude: error [
                             skill = "alternative_single_branch" ;
@@ -992,6 +1010,12 @@ fragment checkLevel(C: ConcreteConstruct) {
                 ask (forAny TransitionSpec t {
                     transitionLeads($t, Dp, Da, C) and interruptionOk($t, S) and typeOk($t, Dp, P)
                 }) out true else {
+                    ask (checksInterruptionType(Dp, Da)) out false else {
+                        conclude: error [
+                            RU.explanation = "Для выполнения ${A}[case='р'] нужно сравнить тип прерывания с типом значения ${Dp}[case='р']. Результат сравнения не допускает выбранное действие." ;
+                            EN.explanation = "The type carried by the interruption is compared with the value type of the ${Dp}. The result does not allow the ${A} to run." ;
+                        ];
+                    };
                     conclude: error [
                         RU.explanation = "Для выполнения ${A}[case='р'] значение ${Dp}[case='р'] должно иметь один из допустимых типов. Ни один из них не подошёл." ;
                         EN.explanation = "The ${A} requires the value of the ${Dp} to have one of the allowed types. None matched." ;
@@ -1014,6 +1038,12 @@ fragment checkLevel(C: ConcreteConstruct) {
                 ];
             };
             // Засчитываем умение, определившее переход: прерывание, значение условия или порядок.
+            ask (checksInterruptionType(Dp, Da)) out false else {
+                conclude: correct [
+                    RU.explanation = "Сравнение типа прерывания с типом значения ${Dp}[case='р'] разрешает выполнить ${A}." ;
+                    EN.explanation = "Comparing the type carried by the interruption with the value type of the ${Dp} allows the ${A} to run." ;
+                ];
+            };
             ask (S.interruption_mode != InterruptionType:none) out false else {
                 var CorrectInterrupter: ConcreteAction = lastInterrupterAction() out true else {
                     conclude: error [ exception = true; exceptionName = "NoInterrupterAction"; ];
@@ -1941,9 +1971,10 @@ tpg CtrlFlow_check(S: TraceState, P: TraceAct, A: ConcreteAction, V: SemanticVal
         ];
     };
 
-    // Шаг 3.2: при активном прерывании допустимо только завершение конструкции с предыдущим действием.
+    // Шаг 3.2: явный переход по типу прерывания проверяем на шаге 5 наряду с другими ограничениями.
     ask (
         S.interruption_mode != InterruptionType:none and
+        not checksInterruptionType(P->hasAction, A) and
         not (
             A->derivedFrom.role == "END" and
             isConstructOpen(A->belongsTo) and

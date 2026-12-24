@@ -2023,6 +2023,74 @@ def test_explicit_type_constraint_in_both_graphs(
     assert registry.trace_acts[-1].action is expected
 
 
+@pytest.mark.parametrize(
+    ("source", "target", "match", "accepted"),
+    [
+        ("int", "int", "strict", True),
+        ("bool", "int", "compatible", True),
+        ("int", "bool", "compatible", False),
+        ("int", "float", "strict", False),
+        ("bool", "int", "strict", None),
+        (None, "int", "compatible", None),
+        ("int", None, "compatible", None),
+    ],
+)
+def test_interruption_type_match_in_both_graphs(
+    tmp_path: Path, source: str | None, target: str | None, match: str, accepted: bool | None
+) -> None:
+    registry = _build_registry("x = 0" + IF_WITH_ELSE, language="python")
+    start = _role_action(registry, 1, "first")
+    if source:
+        source_type = Type(1, source, source, TypeKind.VALUE, domain_id=f"type_{source}")
+        start.values = [SemanticValue(None, type=source_type)]
+    cond = _role_action(registry, 2, "first_cond")
+    for line in (3, 5):
+        _role_action(registry, line, "first").parent.begin_action().rule.opaque = True
+    # В Python bool наследует int. Следующее значение относится к другому выполнению.
+    target_type = Type(0, target, target, TypeKind.VALUE, domain_id=f"type_{target}") if target else None
+    cond.values = [SemanticValue(None, type=target_type), SemanticValue(None)]
+    _solve_find_correct_once(tmp_path, registry)
+    _solve_find_correct_once(tmp_path, registry)
+    assert registry.trace_acts[-1].action is cond
+    start.effects = EffectDeclaration(interruption_start=InterruptionType.RETURN)
+    registry.trace_state.interruption_mode = InterruptionType.RETURN
+    registry.trace_state.interruption_semantic = start.values[0] if source else None
+    cond.parent.end_action().effects = EffectDeclaration(interruption_stop=InterruptionType.RETURN)
+    for transition in cond.parent.rule.transitions:
+        if transition.from_role == "cond":
+            mode = match if transition.to_role == "if_branch" else "none"
+            transition.constraints = ConstraintsDeclaration.from_dict(
+                {"interruption_mode": "return", "interruption_type_match": mode}
+            )
+            transition.effects = EffectDeclaration(interruption_stop=InterruptionType.RETURN)
+    branch = _role_action(registry, 3, "if_branch")
+    other = _role_action(registry, 5, "else_branch")
+    if accepted is None:
+        # Ни одна ветвь не подходит. Прерывание выводит нас за пределы if.
+        _solve_find_correct_once(tmp_path, registry)
+        assert registry.trace_acts[-1].action is _role_action(registry, 6, "next")
+        return
+    registry.variables["A"] = other if accepted else branch
+    wrong = solve_pipeline_reasoning(
+        tmp_path, registry, model_dir=Path("domain"), json_trace=True, restore_exported_trace=False
+    ).result
+    assert wrong.result is False and not wrong.exceptions
+    assert isinstance(wrong.trace, dict)
+    tree = collect_explanations_from_trace(ExplanationType.ERROR, wrong.trace)
+    ru = flatten_explanation_texts(tree, loc_code="RU", variables={})
+    en = flatten_explanation_texts(tree, loc_code="EN", variables={})
+    assert any("тип прерывания" in line and "на строке" in line for line in ru), ru
+    assert any("interruption" in line and "on line" in line for line in en), en
+    expected = branch if accepted else other
+    registry.variables["A"] = expected
+    right = _run_check(tmp_path, registry)
+    assert right.result is True and not right.exceptions
+    del registry.variables["A"]
+    _solve_find_correct_once(tmp_path, registry)
+    assert registry.trace_acts[-1].action is expected
+    assert registry.trace_state.interruption_mode is InterruptionType.NONE
+
+
 @pytest.mark.parametrize("check", [True, False])
 def test_typed_interruption_starts_and_stops(tmp_path: Path, check: bool) -> None:
     registry = _build_registry(WHILE_BREAK, language="python")

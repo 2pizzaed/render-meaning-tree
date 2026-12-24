@@ -220,6 +220,7 @@ class ConstraintsDeclarationAdapter:
             )
         )
         properties.append(ctx.property("interruption_mode", obj.interruption_mode or InterruptionType.ANY))
+        properties.append(ctx.property("interruption_type_match", obj.interruption_type_match))
         return LoqiObjectSpec(
             properties=tuple(properties),
             relationship_links=tuple(

@@ -325,22 +325,33 @@ lambda interruptionAllowed(t: TransitionSpec, S: TraceState) =
     t->hasConstraints.interruption_mode == S.interruption_mode or
     t->hasConstraints.interruption_mode == InterruptionType:any;
 
-// Точное совпадение разрешено в обоих режимах. Приведения типов здесь не учитываются.
+lambda hasTypeConstraint(c: Constraint) =
+    c=>allowedFor() or c.interruption_type_match != TypeMatchingKind:any;
+
+// Тип прерывания может быть потомком типа действия. Обратное неверно.
+lambda interruptionTypeFits(c: Constraint, actual: Type, expected: Type) =
+    if (c.interruption_type_match == TypeMatchingKind:strict) (actual == expected)
+    else ((actual == expected or actual=>inheritedFrom(expected)) ==
+        (c.interruption_type_match == TypeMatchingKind:compatible));
+
 lambda typeFits(c: Constraint, v: SemanticValue) =
-    v=>hasType() and (
+    v=>hasType() and (not c=>allowedFor() or
         c=>allowedFor(v->hasType) or forAny Type base {
             c=>allowedFor<TypeMatchingKind:compatible>($base) and v->hasType=>inheritedFrom($base)
         }
+    ) and (c.interruption_type_match == TypeMatchingKind:any or
+        S=>hasInterruptionSemantic() and S->hasInterruptionSemantic=>hasType() and
+        interruptionTypeFits(c, S->hasInterruptionSemantic->hasType, v->hasType)
     );
 
 // Значение акта L уже израсходовано. Следующее значение относится к другому выполнению.
 lambda valueFits(t: TransitionSpec, L: TraceAct) =
-    (not t=>hasConstraints() or not t->hasConstraints=>allowedFor() or
+    (not t=>hasConstraints() or not hasTypeConstraint(t->hasConstraints) or
         L=>hasValue() and typeFits(t->hasConstraints, L->hasValue)) and (
         not L=>hasValue() or L->hasValue.bool_value == OptionalBool:`null` or
         t=>hasConstraints() and (
             L->hasValue.bool_value == t->hasConstraints.condition_value or
-            t->hasConstraints=>allowedFor() and t->hasConstraints.condition_value == OptionalBool:`null`
+            hasTypeConstraint(t->hasConstraints) and t->hasConstraints.condition_value == OptionalBool:`null`
         )
     );
 

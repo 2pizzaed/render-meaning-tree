@@ -81,6 +81,23 @@ enum TypeKind {
 	EN.localizedName = "type memory representation" ;
 ]
 
+enum TypeMatchingKind {
+	strict [
+		RU.localizedName = "точное совпадение типа" ;
+		RU.localizedNameCases = "точное совпадение типа|точного совпадения типа|точному совпадению типа|точное совпадение типа|точным совпадением типа|точном совпадении типа" ;
+		EN.localizedName = "exact type match" ;
+	],
+	compatible [
+		RU.localizedName = "совпадение с учётом наследования" ;
+		RU.localizedNameCases = "совпадение с учётом наследования|совпадения с учётом наследования|совпадению с учётом наследования|совпадение с учётом наследования|совпадением с учётом наследования|совпадении с учётом наследования" ;
+		EN.localizedName = "match including subtypes" ;
+	]
+} [
+	RU.localizedName = "способ сравнения типов" ;
+	RU.localizedNameCases = "способ сравнения типов|способа сравнения типов|способу сравнения типов|способ сравнения типов|способом сравнения типов|способе сравнения типов" ;
+	EN.localizedName = "type matching mode" ;
+]
+
 enum MethodDispatchKind {
 	unknown [
 		RU.localizedName = "неизвестный способ диспетчеризации" ;
@@ -226,6 +243,7 @@ class AbstractSpec {
 class Constraint {
 	obj prop condition_value: OptionalBool ;
 	obj prop interruption_mode: InterruptionType ;
+	rel allowedFor<match: TypeMatchingKind>(Type);
 } [
 	RU.localizedName = "ограничение" ;
 	RU.localizedNameCases = "ограничение|ограничения|ограничению|ограничение|ограничением|ограничении" ;
@@ -398,11 +416,11 @@ class CallSignature {
 ]
 
 class SemanticValue {
-    // null - значение без логического смысла (например, аннотация вызова для трассы): в рассуждении не участвует
+    // null отключает только проверку логического значения.
     obj prop bool_value: OptionalBool ;
 	obj prop used: bool;
 
-	rel hasType(Type) : {* -> 1}; // класс объекта получателя при этом выполнении вызова
+	rel hasType(Type) : {* -> 1}; // тип значения при этом выполнении действия
 
 	rel directlyBeforeOf(SemanticValue) : linear ;
 	rel directlyAfterOf(SemanticValue) : opposite to directlyBeforeOf ;
@@ -484,6 +502,7 @@ class TraceAct {
 
 class TraceState {
 	obj prop interruption_mode: InterruptionType ;
+	rel hasInterruptionSemantic(SemanticValue) : {* -> 1};
 } [
 	RU.localizedName = "состояние трассировки" ;
 	RU.localizedNameCases = "состояние|состояния|состоянию|состояние|состоянием|состоянии" ;

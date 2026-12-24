@@ -220,7 +220,13 @@ class ConstraintsDeclarationAdapter:
             )
         )
         properties.append(ctx.property("interruption_mode", obj.interruption_mode or InterruptionType.ANY))
-        return LoqiObjectSpec(properties=tuple(properties))
+        return LoqiObjectSpec(
+            properties=tuple(properties),
+            relationship_links=tuple(
+                ctx.relationship("allowedFor", LoqiObjectRef(type_id), parameters=(match,))
+                for type_id, match in obj.allowed_for.items()
+            ),
+        )
 
 
 class UnsupportedDomainAdapter:

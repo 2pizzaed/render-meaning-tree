@@ -46,7 +46,8 @@ from src.helpers.tpg.explanations import (
     collect_explanations_from_trace,
     flatten_explanation_texts,
 )
-from src.model.situation import Action, SemanticValue, TraceAct
+from src.model.rules import ConstraintsDeclaration, EffectDeclaration, InterruptionType
+from src.model.situation import Action, SemanticValue, TraceAct, Type, TypeKind
 from src.tpg_domain import ReasoningResult
 
 FIND_CORRECT_TREE = "findCorrect"
@@ -1977,6 +1978,101 @@ def test_check_tree(tmp_path: Path, case: CheckCase) -> None:
         before_signature=before_signature,
         reference=reference,
     )
+
+
+@pytest.mark.parametrize(
+    ("accepted", "rejected", "opaque"),
+    [
+        ({"type_bool": "strict"}, {"type_int": "strict"}, True),
+        ({"type_int": "compatible"}, {"type_float": "compatible"}, False),
+    ],
+)
+def test_explicit_type_constraint_in_both_graphs(
+    tmp_path: Path, accepted: dict[str, str], rejected: dict[str, str], opaque: bool
+) -> None:
+    registry = _build_registry(IF_WITH_ELSE, language="python")
+    cond = _role_action(registry, 1, "first_cond")
+    # При явном входе в блок main проверяет переход сам, при прозрачном его проходит findCorrect.
+    _role_action(registry, 2, "first").parent.begin_action().rule.opaque = opaque
+    # В теге Python bool наследует int и приводится к float.
+    actual = Type(0, "boolean", "bool", TypeKind.REFERENCE, domain_id="type_bool")
+    cond.values = [SemanticValue(None, type=actual), SemanticValue(None)]
+    for transition in cond.parent.rule.transitions:
+        if transition.from_role == "cond":
+            allowed = accepted if transition.to_role == "if_branch" else rejected
+            transition.constraints = ConstraintsDeclaration.from_dict({"allowed_for": allowed})
+    _solve_find_correct_once(tmp_path, registry)
+    assert registry.trace_acts[-1].action is cond
+    registry.variables["A"] = _role_action(registry, 4, "else_branch")
+    wrong = solve_pipeline_reasoning(
+        tmp_path, registry, model_dir=Path("domain"), json_trace=True, restore_exported_trace=False
+    ).result
+    assert wrong.result is False and not wrong.exceptions
+    assert isinstance(wrong.trace, dict)
+    tree = collect_explanations_from_trace(ExplanationType.ERROR, wrong.trace)
+    ru = flatten_explanation_texts(tree, loc_code="RU", variables={})
+    en = flatten_explanation_texts(tree, loc_code="EN", variables={})
+    assert any("тип" in line.lower() and "на строке 4" in line for line in ru)
+    assert any("type" in line and "on line 4" in line for line in en)
+    expected = _role_action(registry, 2, "if_branch" if opaque else "first")
+    registry.variables["A"] = expected
+    right = _run_check(tmp_path, registry)
+    assert right.result is True and not right.exceptions
+    del registry.variables["A"]
+    _solve_find_correct_once(tmp_path, registry)
+    assert registry.trace_acts[-1].action is expected
+
+
+@pytest.mark.parametrize("check", [True, False])
+def test_typed_interruption_starts_and_stops(tmp_path: Path, check: bool) -> None:
+    registry = _build_registry(WHILE_BREAK, language="python")
+    action = _role_action(registry, 2, "first")
+    value = SemanticValue(None, type=Type(100, "user_type", "Result", TypeKind.VALUE))
+    action.values = [value]
+    _solve_find_correct_once(tmp_path, registry)
+    if check:
+        registry.variables["A"] = action
+        result = _run_check(tmp_path, registry)
+        assert result.result is True and not result.exceptions
+        _restore_check_trace(registry, result)
+        del registry.variables["A"]
+    else:
+        _solve_find_correct_once(tmp_path, registry)
+    assert registry.trace_state.interruption_mode is InterruptionType.BREAK
+    assert registry.trace_state.interruption_semantic is value
+    _solve_find_correct_once(tmp_path, registry)
+    assert registry.trace_state.interruption_mode is InterruptionType.NONE
+    assert registry.trace_state.interruption_semantic is None
+
+
+@pytest.mark.parametrize("check", [True, False])
+def test_transition_carries_source_value_until_interruption_is_replaced(
+    tmp_path: Path, check: bool
+) -> None:
+    registry = _build_registry("x = 1\ny = 2", language="python")
+    first = _role_action(registry, 1, "first")
+    second = _role_action(registry, 2, "next")
+    end = first.parent.end_action()
+    source = SemanticValue(None, type=Type(100, "user_type", "Source", TypeKind.VALUE))
+    first.values = [source]
+    second.values = [SemanticValue(None, type=Type(101, "user_type", "Target", TypeKind.VALUE))]
+    first.rule.effects = EffectDeclaration(interruption_start=InterruptionType.RETURN)
+    end.effects = EffectDeclaration(interruption_start=InterruptionType.BREAK)
+    _solve_find_correct_once(tmp_path, registry)
+    for action in (second, end):
+        if check:
+            registry.variables["A"] = action
+            result = _run_check(tmp_path, registry)
+            assert result.result is True and not result.exceptions
+            _restore_check_trace(registry, result)
+        else:
+            _solve_find_correct_once(tmp_path, registry)
+        assert registry.trace_acts[-1].action is action
+        if action is second:
+            assert registry.trace_state.interruption_mode is InterruptionType.RETURN
+            assert registry.trace_state.interruption_semantic is source
+    assert registry.trace_state.interruption_mode is InterruptionType.BREAK
+    assert registry.trace_state.interruption_semantic is None
 
 
 def test_premature_call_explanation_names_selected_call(tmp_path: Path) -> None:

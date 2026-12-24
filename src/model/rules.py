@@ -32,6 +32,11 @@ class InterruptionType(StrEnum):
     NONE = "none"
 
 
+class TypeMatchingKind(StrEnum):
+    STRICT = "strict"
+    COMPATIBLE = "compatible"
+
+
 class CallStackAction(StrEnum):
     NONE = "none"
     ADD_FRAME = "add_frame"
@@ -279,9 +284,18 @@ class EffectDeclaration(SharedDeclaration):
 class ConstraintsDeclaration:
     condition_value: bool | None = None
     interruption_mode: InterruptionType | None = None
+    allowed_for: dict[str, TypeMatchingKind] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.interruption_mode = _coerce_interruption_type(self.interruption_mode)
+        if not isinstance(self.allowed_for, dict):
+            raise ValueError("allowed_for must map type IDs to matching kinds")
+        for type_id in self.allowed_for:
+            if not isinstance(type_id, str) or not type_id.isidentifier():
+                raise ValueError(f"Invalid type ID in allowed_for: {type_id!r}")
+        self.allowed_for = {
+            type_id: TypeMatchingKind(match) for type_id, match in self.allowed_for.items()
+        }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> ConstraintsDeclaration | None:
@@ -290,6 +304,7 @@ class ConstraintsDeclaration:
         return cls(
             condition_value=data.get("condition_value"),
             interruption_mode=_coerce_interruption_type(data.get("interruption_mode")),
+            allowed_for=data.get("allowed_for", {}),
         )
 
 

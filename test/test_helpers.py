@@ -14,6 +14,7 @@ from src.helpers.tpg import (
     trace_state_from_loqi,
 )
 from src.model.rules import InterruptionType
+from src.model.situation import SemanticValue, Type, TypeKind
 from test.helpers import (
     TEST_DATA_DIR,
     load_dataset_code,
@@ -21,6 +22,7 @@ from test.helpers import (
     resolve_test_output_dir,
     trace_acts_to_dot,
 )
+from test.helpers.trace import TraceBuilder, ast_node
 
 
 def test_trace_acts_from_loqi_restores_trace_chain() -> None:
@@ -104,6 +106,27 @@ def test_trace_state_from_loqi_replaces_registry_state() -> None:
     assert trace_state.interruption_mode.value == "break"
     assert registry.trace_state is trace_state
     assert registry.variables["S"] is trace_state
+
+
+def test_interruption_restores_the_exact_value_of_a_repeated_action() -> None:
+    builder = TraceBuilder(ast_node(1, "program_entry_point"))
+    action = builder.action(1, builder.construct(1))
+    value = SemanticValue(None, type=Type(2, "user_type", "Result", TypeKind.VALUE))
+    action.values = [SemanticValue(None), value]
+    action.bind_values()
+    builder.act(action, value=action.values[0])
+    builder.act(action, value=value)
+    registry = builder.registry
+    registry.trace_state.interruption_mode = InterruptionType.RETURN
+    registry.trace_state.interruption_semantic = value
+    serializer, text = registry_to_loqi(registry)
+    assert f"hasInterruptionSemantic({serializer.object_name(value)});" in text
+
+    registry.trace_state.interruption_semantic = None
+    acts, state = restore_trace_from_loqi(text, registry)
+    assert state is not None
+    assert state.interruption_semantic is acts[-1].value is value
+    assert acts[0].value is not value
 
 
 def test_restore_trace_from_loqi_restores_state_and_trace_chain() -> None:

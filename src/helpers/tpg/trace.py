@@ -24,6 +24,7 @@ _TRACE_STATE_OBJECT_RE = re.compile(
 _TRACE_STATE_MODE_RE = re.compile(
     r"\binterruption_mode\s*=\s*InterruptionType:(?P<mode>[A-Za-z_][A-Za-z0-9_]*)\s*;"
 )
+_TRACE_STATE_SEMANTIC_RE = re.compile(r"\bhasInterruptionSemantic\((\w+)\)\s*;")
 _TRACE_STATE_VAR_REF_RE = re.compile(
     r"\bvar\s+S\s*=\s*(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*;",
 )
@@ -45,6 +46,7 @@ class _TraceActSpec:
 class _TraceStateSpec:
     object_name: str
     interruption_mode: InterruptionType
+    semantic_name: str | None
     variable_name: str | None
 
 
@@ -123,6 +125,12 @@ def trace_state_from_loqi(
         return None
 
     trace_state = TraceState(interruption_mode=trace_state_spec.interruption_mode)
+    if trace_state_spec.semantic_name is not None:
+        serializer, _ = registry_to_loqi(registry)
+        value = serializer.object_by_name(trace_state_spec.semantic_name)
+        if not isinstance(value, SemanticValue):
+            raise LookupError(f"Expected SemanticValue for {trace_state_spec.semantic_name!r}")
+        trace_state.interruption_semantic = value
     registry.add(trace_state)
     return trace_state
 
@@ -178,10 +186,12 @@ def _parse_trace_state_spec(loqi_text: str) -> _TraceStateSpec | None:
             raise ValueError(
                 f"TraceState {match.group('name')!r} does not declare interruption_mode"
             )
+        semantic = _TRACE_STATE_SEMANTIC_RE.search(match.group("body"))
         specs.append(
             _TraceStateSpec(
                 object_name=match.group("name"),
                 interruption_mode=InterruptionType(mode_match.group("mode")),
+                semantic_name=semantic[1] if semantic else None,
                 variable_name=match.group("var_name"),
             )
         )

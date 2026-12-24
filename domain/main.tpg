@@ -6,17 +6,16 @@
 // Общие с графом поиска следующего действия лямбды привязаны к своему объявлению tpg.
 
 // Изменить состояние прерывания по эффекту действия или перехода.
-lambda applyInterruptionMode(E: Effect, S: TraceState) =
-    E.interruption_start != InterruptionType:none ?
-            S.interruption_mode = E.interruption_start                // начинается новое прерывание
-        : (
-            E.interruption_stop != InterruptionType:none and (
-                E.interruption_stop == InterruptionType:any or
-                S.interruption_mode == E.interruption_stop
-            )
-                ? S.interruption_mode = InterruptionType:none         // остановить текущее прерывание
-                : (S.interruption_mode = S.interruption_mode)         // ничего не делать (self-assign)
-    );
+lambda applyInterruptionMode(E: Effect, S: TraceState, source: TraceAct) =
+    if (E.interruption_start != InterruptionType:none or (
+        E.interruption_stop != InterruptionType:none and
+        (E.interruption_stop == InterruptionType:any or S.interruption_mode == E.interruption_stop)
+    )) {
+        if (S=>hasInterruptionSemantic()) S -=> hasInterruptionSemantic(S->hasInterruptionSemantic);
+        if (E.interruption_start != InterruptionType:none and source=>hasValue() and source->hasValue=>hasType())
+            S +=> hasInterruptionSemantic(source->hasValue);
+        S.interruption_mode = E.interruption_start
+    };
 
 // Ближайшее неиспользованное значение времени выполнения действия.
 lambda findUnusedValue(A: ConcreteAction) = findExtreme unused [
@@ -25,8 +24,6 @@ lambda findUnusedValue(A: ConcreteAction) = findExtreme unused [
     A=>hasValue() and ($v=>afterOf(A->hasValue) or $v == A->hasValue) and not $v.used
 };
 
-// Значения действия — значения условия. Значения без bool_value только аннотируют акты трассы
-// (например, вызов factorial(5)) и в рассуждении не участвуют.
 lambda hasConditionValue(A: ConcreteAction) =
     A=>hasValue() and A->hasValue.bool_value != OptionalBool:`null`;
 
@@ -265,14 +262,29 @@ lambda interruptionOk(t: TransitionSpec, S: TraceState) =
     t->hasConstraints.interruption_mode == S.interruption_mode or
     t->hasConstraints.interruption_mode == InterruptionType:any;
 
-// Ограничение перехода по значению условия выполнено. Условие, вычисленное последним (акт cur),
-// выбирает переход по значению своего акта: оно уже помечено израсходованным.
-// Иначе условие ещё ждёт вычисления (например, возврата из вызова в нём) и получит очередное значение.
+// Точное совпадение разрешено в обоих режимах. Приведения типов здесь не учитываются.
+lambda typeFits(c: Constraint, v: SemanticValue) =
+    v=>hasType() and (
+        c=>allowedFor(v->hasType) or forAny Type base {
+            c=>allowedFor<TypeMatchingKind:compatible>($base) and v->hasType=>inheritedFrom($base)
+        }
+    );
+
+// Значение текущего акта уже помечено использованным. Отложенная роль ещё ждёт своего значения.
+lambda transitionValue(fromA: ConcreteAction, cur: TraceAct) =
+    if (cur->hasAction == fromA and cur=>hasValue()) cur->hasValue else findUnusedValue(fromA);
+
+lambda typeOk(t: TransitionSpec, fromA: ConcreteAction, cur: TraceAct) =
+    not t=>hasConstraints() or not t->hasConstraints=>allowedFor() or (
+        fromA=>hasValue() and typeFits(t->hasConstraints, transitionValue(fromA, cur))
+    );
+
+// Ограничение только по типу не требует совпадения логического значения.
 lambda conditionOk(t: TransitionSpec, fromA: ConcreteAction, cur: TraceAct) =
     not t=>hasConstraints() or
     not hasConditionValue(fromA) or
-    (if (cur->hasAction == fromA and cur=>hasValue()) cur->hasValue else findUnusedValue(fromA)).bool_value
-        == t->hasConstraints.condition_value;
+    (t->hasConstraints=>allowedFor() and t->hasConstraints.condition_value == OptionalBool:`null`) or
+    transitionValue(fromA, cur).bool_value == t->hasConstraints.condition_value;
 
 // Декомпозиция, п. 7; шаг 5.2.2.2: обе роли ведут сразу в завершение — это альтернативные ветви.
 lambda branchAlternatives(fromA: ConcreteAction, toA: ConcreteAction, C: ConcreteConstruct) =
@@ -494,7 +506,7 @@ fragment commitCorrectAction() {
     var Tin: TransitionSpec = find TransitionSpec t {
         transitionLeads($t, DpFin, A, A->belongsTo) and
         interruptionOk($t, S) and
-        conditionOk($t, DpFin, P)
+        typeOk($t, DpFin, P) and conditionOk($t, DpFin, P)
     } out true else {
         // При входе или вынужденном завершении без перехода применяем эффекты правила явно.
         var ExpandsNT: ConcreteConstruct = find ConcreteConstruct cc {
@@ -516,8 +528,8 @@ fragment commitCorrectAction() {
                 );
                 Prev +=> directlyBeforeOf(P);
                 if (A=>hasValue()) P->hasValue.used = true;
-                if (A->derivedFrom=>hasEffects()) applyInterruptionMode(A->derivedFrom->hasEffects, S);
-                if (A=>hasEffects()) applyInterruptionMode(A->hasEffects, S);
+                if (A->derivedFrom=>hasEffects()) applyInterruptionMode(A->derivedFrom->hasEffects, S, P);
+                if (A=>hasEffects()) applyInterruptionMode(A->hasEffects, S, P);
                 Prev = P;
                 P = +obj : TraceAct (
                     {
@@ -526,8 +538,8 @@ fragment commitCorrectAction() {
                     }
                 );
                 Prev +=> directlyBeforeOf(P);
-                if (beginActionOf(ExpandsNT)->derivedFrom=>hasEffects()) applyInterruptionMode(beginActionOf(ExpandsNT)->derivedFrom->hasEffects, S);
-                if (beginActionOf(ExpandsNT)=>hasEffects()) applyInterruptionMode(beginActionOf(ExpandsNT)->hasEffects, S)
+                if (beginActionOf(ExpandsNT)->derivedFrom=>hasEffects()) applyInterruptionMode(beginActionOf(ExpandsNT)->derivedFrom->hasEffects, S, P);
+                if (beginActionOf(ExpandsNT)=>hasEffects()) applyInterruptionMode(beginActionOf(ExpandsNT)->hasEffects, S, P)
             });
         };
         conclude: correct with ({
@@ -542,10 +554,11 @@ fragment commitCorrectAction() {
             );
             Prev +=> directlyBeforeOf(P);
             if (A=>hasValue()) P->hasValue.used = true;
-            if (A->derivedFrom=>hasEffects()) applyInterruptionMode(A->derivedFrom->hasEffects, S);
-            if (A=>hasEffects()) applyInterruptionMode(A->hasEffects, S)
+            if (A->derivedFrom=>hasEffects()) applyInterruptionMode(A->derivedFrom->hasEffects, S, P);
+            if (A=>hasEffects()) applyInterruptionMode(A->hasEffects, S, P)
         });
     };
+    var transitionSource: TraceAct = P;
     // Сохраняем переход с эффектом добавления кадра, чтобы дальше можно было войти в функцию.
     var Expands: ConcreteConstruct = find ConcreteConstruct cc {
         A->derivedFrom.role != "BEGIN" and
@@ -568,8 +581,8 @@ fragment commitCorrectAction() {
             );
             Prev +=> directlyBeforeOf(P);
             if (A=>hasValue()) P->hasValue.used = true;
-            if (A=>hasEffects()) applyInterruptionMode(A->hasEffects, S);
-            if (Tin=>hasEffects()) applyInterruptionMode(Tin->hasEffects, S);
+            if (A=>hasEffects()) applyInterruptionMode(A->hasEffects, S, P);
+            if (Tin=>hasEffects()) applyInterruptionMode(Tin->hasEffects, S, transitionSource);
             Prev = P;
             P = +obj : TraceAct (
                 {
@@ -578,8 +591,8 @@ fragment commitCorrectAction() {
                 }
             );
             Prev +=> directlyBeforeOf(P);
-            if (beginActionOf(Expands)->derivedFrom=>hasEffects()) applyInterruptionMode(beginActionOf(Expands)->derivedFrom->hasEffects, S);
-            if (beginActionOf(Expands)=>hasEffects()) applyInterruptionMode(beginActionOf(Expands)->hasEffects, S)
+            if (beginActionOf(Expands)->derivedFrom=>hasEffects()) applyInterruptionMode(beginActionOf(Expands)->derivedFrom->hasEffects, S, P);
+            if (beginActionOf(Expands)=>hasEffects()) applyInterruptionMode(beginActionOf(Expands)->hasEffects, S, P)
         });
     };
     conclude: correct with ({
@@ -594,8 +607,8 @@ fragment commitCorrectAction() {
         );
         Prev +=> directlyBeforeOf(P);
         if (A=>hasValue()) P->hasValue.used = true;
-        if (A=>hasEffects()) applyInterruptionMode(A->hasEffects, S);
-        if (Tin=>hasEffects()) applyInterruptionMode(Tin->hasEffects, S)
+        if (A=>hasEffects()) applyInterruptionMode(A->hasEffects, S, P);
+        if (Tin=>hasEffects()) applyInterruptionMode(Tin->hasEffects, S, transitionSource)
     });
 }
 
@@ -832,6 +845,18 @@ fragment checkLevel(C: ConcreteConstruct) {
             }) out true else {
                 // другая ветвь того же ветвления: её исключило значение условия, а не пропуск
                 ask (branchAlternatives(Dp, Da, C)) out false else {
+                    // При выборе по типу у значения может не быть логической части.
+                    ask (forAny TraceAct branch {
+                        inCurrentActivation($branch, C) and $branch->hasAction == Dp and
+                        $branch=>hasTransition() and $branch->hasTransition=>hasConstraints() and
+                        $branch->hasTransition->hasConstraints=>allowedFor()
+                    }) out false else {
+                        conclude: error [
+                            skill = "alternative_single_branch" ;
+                            RU.explanation = "Тип значения определил ветвь ${C}[case='р']. Действие «${A}» относится к другой ветви и сейчас не выполняется." ;
+                            EN.explanation = "The type of the value determined which branch of the ${C} to take. The ${A} belongs to another branch and cannot run now." ;
+                        ];
+                    };
                     // Ветвь выбрало последнее вычисленное условие этой конструкции в текущем вызове.
                     var BranchDeciderAct: TraceAct = findExtreme latest [not $latest=>beforeOf($d)] among TraceAct d {
                         inCurrentActivation($d, C) and
@@ -962,13 +987,21 @@ fragment checkLevel(C: ConcreteConstruct) {
             ask (forAny TransitionSpec t {
                 transitionLeads($t, Dp, Da, C) and
                 interruptionOk($t, S) and
-                conditionOk($t, Dp, P)
+                typeOk($t, Dp, P) and conditionOk($t, Dp, P)
             }) out true else {
+                ask (forAny TransitionSpec t {
+                    transitionLeads($t, Dp, Da, C) and interruptionOk($t, S) and typeOk($t, Dp, P)
+                }) out true else {
+                    conclude: error [
+                        RU.explanation = "Для выполнения ${A}[case='р'] значение ${Dp}[case='р'] должно иметь один из допустимых типов. Ни один из них не подошёл." ;
+                        EN.explanation = "The ${A} requires the value of the ${Dp} to have one of the allowed types. None matched." ;
+                    ];
+                };
                 // В объяснение подставляем требуемое переходом значение, а не фактическое.
                 // Подходящий режим прерывания уже гарантирован проверкой 5.2.2.4.
                 var ValueTransition: TransitionSpec = find TransitionSpec t {
                     transitionLeads($t, Dp, Da, C) and
-                    interruptionOk($t, S) and
+                    interruptionOk($t, S) and typeOk($t, Dp, P) and
                     $t=>hasConstraints() and
                     $t->hasConstraints.condition_value != OptionalBool:`null`
                 } out true else {
@@ -994,7 +1027,7 @@ fragment checkLevel(C: ConcreteConstruct) {
             ask (hasConditionValue(Dp) and forAny TransitionSpec t {
                 transitionLeads($t, Dp, Da, C) and
                 interruptionOk($t, S) and
-                conditionOk($t, Dp, P) and
+                typeOk($t, Dp, P) and conditionOk($t, Dp, P) and
                 $t=>hasConstraints() and
                 $t->hasConstraints.condition_value != OptionalBool:`null`
             }) out false else {

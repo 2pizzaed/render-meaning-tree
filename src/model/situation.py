@@ -325,6 +325,7 @@ class TraceAct:
 @dataclass(slots=True)
 class TraceState:
     interruption_mode: InterruptionType
+    interruption_semantic: SemanticValue | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -349,11 +350,11 @@ class ValueAnnotation:
 
 @dataclass(slots=True)
 class SemanticValue:
-    # None - значение без логического смысла: графы его не учитывают (docs/domain.md)
+    # None отключает только логическую часть значения.
     bool_value: bool | None
     hint_override: str | None = None
     used: bool = False
-    # Класс объекта получателя при этом выполнении вызова метода.
+    # Тип значения при этом выполнении действия, например класс получателя вызова.
     type: Type | None = None
     owner: Action | None = None
     index: int = 0

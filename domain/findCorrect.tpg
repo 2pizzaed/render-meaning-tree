@@ -283,19 +283,16 @@ fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct, las
 }
 
 
-lambda applyInterruptionMode(E: Effect, S: TraceState) =
-    E.interruption_start != InterruptionType:none ? 
-            S.interruption_mode = E.interruption_start // начинается новое прерывание
-        : (
-            // если какое-то прерывание останавливается
-            E.interruption_stop != InterruptionType:none and (
-                // все прерывания или только текущее
-                E.interruption_stop == InterruptionType:any or
-                S.interruption_mode == E.interruption_stop
-            )
-                ? S.interruption_mode = InterruptionType:none // остановить прерывание
-                : (S.interruption_mode = S.interruption_mode) // ничего не делать (self-assign в скобках: ветви ternary одного типа bool; скобки обязательны из-за приоритета =)
-    );
+lambda applyInterruptionMode(E: Effect, S: TraceState, source: TraceAct) =
+    if (E.interruption_start != InterruptionType:none or (
+        E.interruption_stop != InterruptionType:none and
+        (E.interruption_stop == InterruptionType:any or S.interruption_mode == E.interruption_stop)
+    )) {
+        if (S=>hasInterruptionSemantic()) S -=> hasInterruptionSemantic(S->hasInterruptionSemantic);
+        if (E.interruption_start != InterruptionType:none and source=>hasValue() and source->hasValue=>hasType())
+            S +=> hasInterruptionSemantic(source->hasValue);
+        S.interruption_mode = E.interruption_start
+    };
 
 lambda findUnusedValue(A: ConcreteAction) = findExtreme unused [
     $unused == A->hasValue or $unused=>isCloserToThan(A->hasValue, $v)
@@ -328,14 +325,23 @@ lambda interruptionAllowed(t: TransitionSpec, S: TraceState) =
     t->hasConstraints.interruption_mode == S.interruption_mode or
     t->hasConstraints.interruption_mode == InterruptionType:any;
 
-// Если у L есть значение условия — переход должен требовать именно его. Берём значение акта L,
-// а не очередное неизрасходованное: при добавлении акта его значение уже помечено израсходованным.
-// Значение без bool_value (аннотация акта) переходы не ограничивает
+// Точное совпадение разрешено в обоих режимах. Приведения типов здесь не учитываются.
+lambda typeFits(c: Constraint, v: SemanticValue) =
+    v=>hasType() and (
+        c=>allowedFor(v->hasType) or forAny Type base {
+            c=>allowedFor<TypeMatchingKind:compatible>($base) and v->hasType=>inheritedFrom($base)
+        }
+    );
+
+// Значение акта L уже израсходовано. Следующее значение относится к другому выполнению.
 lambda valueFits(t: TransitionSpec, L: TraceAct) =
-    not L=>hasValue() or
-    L->hasValue.bool_value == OptionalBool:`null` or (
-        t=>hasConstraints() and
-        L->hasValue.bool_value == t->hasConstraints.condition_value
+    (not t=>hasConstraints() or not t->hasConstraints=>allowedFor() or
+        L=>hasValue() and typeFits(t->hasConstraints, L->hasValue)) and (
+        not L=>hasValue() or L->hasValue.bool_value == OptionalBool:`null` or
+        t=>hasConstraints() and (
+            L->hasValue.bool_value == t->hasConstraints.condition_value or
+            t->hasConstraints=>allowedFor() and t->hasConstraints.condition_value == OptionalBool:`null`
+        )
     );
 
 // Действие уже выполнено в текущем проходе по роли: его акт позже последней границы
@@ -420,9 +426,9 @@ fragment appendPendingUnfold() {
             }
         );
         if (U=>hasValue()) L->hasValue.used = true;
-        if (U=>hasEffects()) applyInterruptionMode(U->hasEffects, S);
+        if (U=>hasEffects()) applyInterruptionMode(U->hasEffects, S, L);
         if (beganAct=>hasTransition() and beganAct->hasTransition=>hasEffects())
-            applyInterruptionMode(beganAct->hasTransition->hasEffects, S);
+            applyInterruptionMode(beganAct->hasTransition->hasEffects, S, beganAct->directlyAfterOf);
         pendingPrev +=> directlyBeforeOf(L);
     });
 }
@@ -473,8 +479,8 @@ fragment findLastTracedAction(last: TraceAct) {
             current->derivedFrom->hasEffects.interruption_stop == InterruptionType:any
         )) out false else {
             conclude: null with ({
-                applyInterruptionMode(current->derivedFrom->hasEffects, S);
-                if (current=>hasEffects()) applyInterruptionMode(current->hasEffects, S);
+                applyInterruptionMode(current->derivedFrom->hasEffects, S, currentAct);
+                if (current=>hasEffects()) applyInterruptionMode(current->hasEffects, S, currentAct);
             });
         };
 
@@ -483,7 +489,7 @@ fragment findLastTracedAction(last: TraceAct) {
         ask (forAny TransitionSpec t {
             $t->from_ == current->derivedFrom and
             $t->belongsTo == current->belongsTo->derivedFrom and
-            interruptionSpecific($t, S)
+            interruptionSpecific($t, S) and valueFits($t, currentAct)
         }) out false else {
             conclude: true with (last = currentAct);
         };
@@ -503,11 +509,11 @@ fragment findLastTracedAction(last: TraceAct) {
             if (exit=>hasValue()) last->hasValue.used = true;
 
             // так как перехода нет, выход вынужденный, то проверяем явно, устанавливает ли правило эффекты (для справки: в обычной ситуации ActionSpec->hasEffects уже встраивается в TransitionSpec, но здесь перехода нет явно)
-            if (exit->derivedFrom=>hasEffects()) applyInterruptionMode(exit->derivedFrom->hasEffects, S);
-            if (current->derivedFrom=>hasEffects()) applyInterruptionMode(current->derivedFrom->hasEffects, S);
+            if (exit->derivedFrom=>hasEffects()) applyInterruptionMode(exit->derivedFrom->hasEffects, S, last);
+            if (current->derivedFrom=>hasEffects()) applyInterruptionMode(current->derivedFrom->hasEffects, S, currentAct);
 
-            if (exit=>hasEffects()) applyInterruptionMode(exit->hasEffects, S);
-            if (current=>hasEffects()) applyInterruptionMode(current->hasEffects, S);
+            if (exit=>hasEffects()) applyInterruptionMode(exit->hasEffects, S, last);
+            if (current=>hasEffects()) applyInterruptionMode(current->hasEffects, S, currentAct);
 
             exitPrev +=> directlyBeforeOf(last);
         });
@@ -570,8 +576,8 @@ fragment unfoldNewConstruct(C: ConcreteConstruct) {
                     );
                     unfoldPrev +=> directlyBeforeOf(P);
                     L = P;
-                    if (A->derivedFrom=>hasEffects()) applyInterruptionMode(A->derivedFrom->hasEffects, S);
-                    if (A=>hasEffects()) applyInterruptionMode(A->hasEffects, S);
+                    if (A->derivedFrom=>hasEffects()) applyInterruptionMode(A->derivedFrom->hasEffects, S, L);
+                    if (A=>hasEffects()) applyInterruptionMode(A->hasEffects, S, L);
                 });
             }
             false -> {
@@ -586,8 +592,8 @@ fragment unfoldNewConstruct(C: ConcreteConstruct) {
                         }
                     );
                     unfoldPrev +=> directlyBeforeOf(L);
-                    if (A->derivedFrom=>hasEffects()) applyInterruptionMode(A->derivedFrom->hasEffects, S);
-                    if (A=>hasEffects()) applyInterruptionMode(A->hasEffects, S);
+                    if (A->derivedFrom=>hasEffects()) applyInterruptionMode(A->derivedFrom->hasEffects, S, L);
+                    if (A=>hasEffects()) applyInterruptionMode(A->hasEffects, S, L);
                 });
             }
         };
@@ -608,8 +614,8 @@ fragment unfoldNewConstruct(C: ConcreteConstruct) {
                 unfoldPrev +=> directlyBeforeOf(L);
                 unfoldPrev = L;
                 if (N=>hasValue()) L->hasValue.used = true;
-                if (N=>hasEffects()) applyInterruptionMode(N->hasEffects, S);
-                if (T=>hasEffects()) applyInterruptionMode(T->hasEffects, S);
+                if (N=>hasEffects()) applyInterruptionMode(N->hasEffects, S, L);
+                if (T=>hasEffects()) applyInterruptionMode(T->hasEffects, S, transitionSource);
                 // Затем то, во что оно разворачивается (BEGIN нового конструкта), если оно прозрачное.
                 // Для вызова (T с add_frame: func -> тело функции) BEGIN открывает новый кадр
                 L = +obj : TraceAct (
@@ -620,8 +626,8 @@ fragment unfoldNewConstruct(C: ConcreteConstruct) {
                     }
                 );
                 unfoldPrev +=> directlyBeforeOf(L);
-                if (A->derivedFrom=>hasEffects()) applyInterruptionMode(A->derivedFrom->hasEffects, S);
-                if (A=>hasEffects()) applyInterruptionMode(A->hasEffects, S);
+                if (A->derivedFrom=>hasEffects()) applyInterruptionMode(A->derivedFrom->hasEffects, S, L);
+                if (A=>hasEffects()) applyInterruptionMode(A->hasEffects, S, L);
             });
         };
         true -> {
@@ -639,8 +645,8 @@ fragment unfoldNewConstruct(C: ConcreteConstruct) {
                     unfoldPrev +=> directlyBeforeOf(L);
                     unfoldPrev = L;
                     if (N=>hasValue()) L->hasValue.used = true;
-                    if (N=>hasEffects()) applyInterruptionMode(N->hasEffects, S);
-                    if (T=>hasEffects()) applyInterruptionMode(T->hasEffects, S);
+                    if (N=>hasEffects()) applyInterruptionMode(N->hasEffects, S, L);
+                    if (T=>hasEffects()) applyInterruptionMode(T->hasEffects, S, transitionSource);
                 });
             };
             conclude : true with ({
@@ -657,14 +663,15 @@ fragment unfoldNewConstruct(C: ConcreteConstruct) {
                 L = P;
                 unfoldPrev = L;
                 if (N=>hasValue()) P->hasValue.used = true;
-                if (N=>hasEffects()) applyInterruptionMode(N->hasEffects, S);
-                if (T=>hasEffects()) applyInterruptionMode(T->hasEffects, S);
+                if (N=>hasEffects()) applyInterruptionMode(N->hasEffects, S, L);
+                if (T=>hasEffects()) applyInterruptionMode(T->hasEffects, S, transitionSource);
             });
         };
     }
 }
 
 fragment classifyAction(N: ConcreteAction) {
+    var transitionSource: TraceAct = L;
     // Определение процедуры выбирает граф, а не AST id действия func.
     ask (N->derivedFrom.role == "func" and N->belongsTo->derivedFrom.structure_type == StructureType:call) out false else {
         var called: ConcreteConstruct = N->belongsTo;
@@ -719,8 +726,8 @@ fragment classifyAction(N: ConcreteAction) {
                             }
                         );
                         if (N=>hasValue()) P->hasValue.used = true;
-                        if (N=>hasEffects()) applyInterruptionMode(N->hasEffects, S);
-                        if (T=>hasEffects()) applyInterruptionMode(T->hasEffects, S);
+                        if (N=>hasEffects()) applyInterruptionMode(N->hasEffects, S, P);
+                        if (T=>hasEffects()) applyInterruptionMode(T->hasEffects, S, transitionSource);
                         opaquePrev +=> directlyBeforeOf(P);
                         L = P
                     });
@@ -752,8 +759,8 @@ fragment classifyAction(N: ConcreteAction) {
                             }
                         );
                         if (N=>hasValue()) L->hasValue.used = true;
-                        if (N=>hasEffects()) applyInterruptionMode(N->hasEffects, S);
-                        if (T=>hasEffects()) applyInterruptionMode(T->hasEffects, S);
+                        if (N=>hasEffects()) applyInterruptionMode(N->hasEffects, S, L);
+                        if (T=>hasEffects()) applyInterruptionMode(T->hasEffects, S, transitionSource);
                         Prev +=> directlyBeforeOf(L);
                     });
                 }
@@ -829,8 +836,8 @@ tpg CtrlFlow_findCorrect(S: TraceState, P: TraceAct) {
                     );
                     Prev +=> directlyBeforeOf(P);
                     L = P;
-                    if (A->derivedFrom=>hasEffects()) applyInterruptionMode(A->derivedFrom->hasEffects, S);
-                    if (A=>hasEffects()) applyInterruptionMode(A->hasEffects, S);
+                    if (A->derivedFrom=>hasEffects()) applyInterruptionMode(A->derivedFrom->hasEffects, S, L);
+                    if (A=>hasEffects()) applyInterruptionMode(A->hasEffects, S, L);
                 });
             };
 

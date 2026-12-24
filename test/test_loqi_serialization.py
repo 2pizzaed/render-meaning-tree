@@ -21,6 +21,7 @@ from src.model.rules import (
     InterruptionType,
     Metadata,
     TransitionDeclaration,
+    TypeMatchingKind,
 )
 from src.model.situation import Action, Construct, SemanticValue, TraceAct, TraceState
 from src.serialization.adapters.rules import build_rules_loqi_adapters
@@ -560,6 +561,27 @@ def test_parameterized_links_preserve_targets_and_render_scalar_arguments() -> N
     rendered = serializer.render()
     assert 'step<true, 2, "a\\"b">(action_BEGIN);' in rendered
     assert 'step<true, 2, "a\\"b">(action_END);' in rendered
+
+
+def test_type_constraints_keep_parameters_separate_from_relationship_names() -> None:
+    constraint = ConstraintsDeclaration.from_dict(
+        {"allowed_for": {"type_int": "strict", "type_object": "compatible"}}
+    )
+    assert constraint is not None
+    assert constraint.allowed_for["type_int"] is TypeMatchingKind.STRICT
+    serializer = LoqiSerializer()
+    serializer.serialize(constraint)
+    links = serializer.objects[0].relationship_links
+    assert [link.name for link in links] == ["allowedFor", "allowedFor"]
+    rendered = serializer.render()
+    assert "allowedFor<TypeMatchingKind:strict>(type_int);" in rendered
+    assert "allowedFor<TypeMatchingKind:compatible>(type_object);" in rendered
+
+
+@pytest.mark.parametrize("invalid", [["type_int"], {"a);": "strict"}, {"type_int": "unknown"}])
+def test_invalid_type_constraint_is_rejected(invalid: object) -> None:
+    with pytest.raises(ValueError):
+        ConstraintsDeclaration.from_dict({"allowed_for": invalid})
 
 
 def test_serialize_loqi_omits_missing_constraint_fields() -> None:

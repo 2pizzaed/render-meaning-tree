@@ -253,7 +253,8 @@ class TraceStateAdapter:
 
     def describe(self, obj: TraceState, ctx: LoqiAdapterContext) -> LoqiObjectSpec:
         return LoqiObjectSpec(
-            properties=(ctx.property("interruption_mode", obj.interruption_mode),)
+            properties=(ctx.property("interruption_mode", obj.interruption_mode),),
+            relationship_links=ctx.relationship_links("hasInterruptionSemantic", obj.interruption_semantic),
         )
 
 

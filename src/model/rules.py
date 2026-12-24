@@ -388,6 +388,7 @@ class ConstructDeclaration(SharedDeclaration):
     effects: EffectDeclaration | None = None
     actions: list[ActionDeclaration] = field(default_factory=list)
     transitions: list[TransitionDeclaration] = field(default_factory=list)
+    implicit_end_action: str | None = None
 
     @property
     def has_runtime_actions(self) -> bool:
@@ -404,6 +405,12 @@ class ConstructDeclaration(SharedDeclaration):
     def __post_init__(self) -> None:
         self.ast_node = AstNodeQuery.from_raw(self.ast_node)
         self.actions = _ensure_boundary_actions(self.actions)
+        if self.implicit_end_action is not None and (
+            not isinstance(self.implicit_end_action, str)
+            or self.implicit_end_action in _BOUNDARY_ACTION_ROLES
+            or self.action_declaration_by_role(self.implicit_end_action) is None
+        ):
+            raise ValueError(f"Construct {self.name!r}: invalid implicit_end_action {self.implicit_end_action!r}")
         for action in self.actions:
             if action.parent is not None:
                 raise ValueError(
@@ -468,7 +475,27 @@ class ConstructDeclaration(SharedDeclaration):
                     compiled.effects, effects_by_role.get(from_role)
                 )
                 result.append(compiled)
-        return _add_optional_absent_targets(result, self.actions)
+        result = _add_optional_absent_targets(result, self.actions)
+        finish = self.implicit_end_action
+        if finish is None:
+            return result
+        for transition in result:
+            if transition.from_role == finish or transition.to_role == finish:
+                continue
+            absent = transition.to_when_absent
+            if transition.to_role == "END":
+                transition.to_role = finish
+                transition.to_when_absent = "END"
+            elif absent == "END":
+                transition.to_when_absent = [finish, "END"]
+            elif isinstance(absent, list) and "END" in absent:
+                index = absent.index("END")
+                if finish in absent[:index]:
+                    continue
+                if finish in absent:
+                    absent.remove(finish)
+                absent.insert(index, finish)
+        return result
 
     def compiled_transitions_from_role(self, role: str) -> list[TransitionDeclaration]:
         action = self.action_declaration_by_role(role)
@@ -510,6 +537,7 @@ class ConstructDeclaration(SharedDeclaration):
             kind=ConstructKind.parse(data["kind"]),
             ast_node=data["ast_node"],
             preorder=bool(data.get("preorder", False)),
+            implicit_end_action=data.get("implicit_end_action"),
             applicable_languages=list(data.get("applicable_languages", [])),
             metadata=Metadata.from_dict(data.get("metadata")),
             effects=_load_effect(data.get("effects")),

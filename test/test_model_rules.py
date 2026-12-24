@@ -245,6 +245,41 @@ def test_construct_declaration_from_dict_keeps_boundary_actions_explicit_opaque(
     assert [action.is_opaque for action in construct.actions] == [True, True, True]
 
 
+@pytest.mark.parametrize("role", ["BEGIN", "END", "unknown", True])
+def test_implicit_end_requires_declared_action(role):
+    with pytest.raises(ValueError, match="implicit_end_action"):
+        ConstructDeclaration.from_dict(
+            "demo", {"kind": "compound", "ast_node": "demo", "implicit_end_action": role}
+        )
+
+
+@pytest.mark.parametrize("fallback", [["other", "END"], ["other", "finish", "END"], ["other", "END", "finish"]])
+def test_implicit_end_redirects_compiled_targets_only(fallback):
+    rule = ConstructDeclaration.from_dict(
+        "demo",
+        {
+            "kind": "compound",
+            "ast_node": "demo",
+            "implicit_end_action": "finish",
+            "actions": [{"role": role} for role in ("body", "other", "finish")],
+            "transitions": [
+                {"from": "BEGIN", "to": "body", "to_when_absent": fallback.copy()},
+                {"from": "body", "to": "other", "to_when_absent": "END"},
+                {"from": "other", "to": "END"},
+                {"from": "finish", "to": "END"},
+            ],
+        },
+    )
+    assert [(t.to_role, t.to_when_absent) for t in rule.compiled_transitions()] == [
+        ("body", ["other", "finish", "END"]),
+        ("other", ["finish", "END"]),
+        ("finish", "END"),
+        ("END", None),
+    ]
+    assert rule.transitions[0].to_when_absent == fallback
+    assert rule.transitions[2].to_role == "END"
+
+
 def test_construct_declaration_compiled_transitions_expand_generalization():
     construct = ConstructDeclaration(
         name="sequence",

@@ -222,11 +222,12 @@ class SituationRegistry(PipelineRegistry):
         return action.registration_order if action.registration_order >= 0 else self._next_action_order
 
     def _action_order_key(self, action: Action) -> tuple[int, int]:
-        # BEGIN/END создаются при Construct.__post_init__, но в цепочке должны
-        # обрамлять действия, найденные позже через автомат.
+        # Обход короткой ветви может обнаружить завершающую роль раньше остальных.
         if action.rule.role == "BEGIN":
             return (0, self.action_order(action))
         if action.rule.role == "END":
+            return (3, self.action_order(action))
+        if action.rule.role == action.parent.rule.implicit_end_action:
             return (2, self.action_order(action))
         return (1, self.action_order(action))
 

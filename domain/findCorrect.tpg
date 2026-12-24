@@ -355,6 +355,20 @@ lambda valueFits(t: TransitionSpec, L: TraceAct) =
         )
     );
 
+lambda hasInterruptionTransition(source: TraceAct) =
+    forAny TransitionSpec specific {
+        transitionFrom($specific, source) and interruptionSpecific($specific, S) and valueFits($specific, source)
+    };
+
+// Завершающая роль может отсутствовать в конкретной конструкции. Из неё самой выходим в END.
+lambda hasImplicitEnd(current: ConcreteAction) =
+    current->belongsTo->derivedFrom=>implicitEndAction() and
+    not current->belongsTo->derivedFrom=>implicitEndAction(current->derivedFrom) and
+    forAny ConcreteAction finish {
+        $finish->belongsTo == current->belongsTo and
+        current->belongsTo->derivedFrom=>implicitEndAction($finish->derivedFrom)
+    };
+
 // Действие уже выполнено в текущем проходе по роли: его акт позже последней границы
 // (акта той же конструкции с другим правилом — BEGIN или предыдущая фаза).
 // Следующий проход (новый BEGIN цикла) начинает отсчёт заново.
@@ -495,13 +509,8 @@ fragment findLastTracedAction(last: TraceAct) {
             });
         };
 
-        // Если у текущего действия есть переход именно для текущего прерывания — выходим по нему:
-        // раскрутка останавливается, переход выберет обычный поиск (interruptionSpecific) и применит его эффекты
-        ask (forAny TransitionSpec t {
-            $t->from_ == current->derivedFrom and
-            $t->belongsTo == current->belongsTo->derivedFrom and
-            interruptionSpecific($t, S) and valueFits($t, currentAct)
-        }) out false else {
+        // Явный переход или завершающую роль обрабатываем как обычный шаг с учётом прозрачности.
+        ask (hasInterruptionTransition(currentAct) or hasImplicitEnd(current)) out false else {
             conclude: true with (last = currentAct);
         };
 
@@ -555,6 +564,11 @@ fragment findLastTracedAction(last: TraceAct) {
     conclude : null;
 }
 
+// При вынужденном шаге эффект действия-источника уже учтён.
+lambda applyTransitionEffects(step: TraceAct, source: TraceAct) =
+    if (step=>hasTransition() and step->hasTransition=>hasEffects())
+        applyInterruptionMode(step->hasTransition->hasEffects, S, source);
+
 fragment unfoldNewConstruct(C: ConcreteConstruct) {
     var A: ConcreteAction = find ConcreteAction c {
         $c->derivedFrom.role == "BEGIN" and $c->belongsTo == C
@@ -582,7 +596,7 @@ fragment unfoldNewConstruct(C: ConcreteConstruct) {
                             hasAction(A);
                             inFrame(unfoldFrame);
                             unfoldedFrom(N);
-                            hasTransition(T);
+                            (route is class:TransitionSpec) ? hasTransition(route as class:TransitionSpec);
                         }
                     );
                     unfoldPrev +=> directlyBeforeOf(P);
@@ -599,7 +613,7 @@ fragment unfoldNewConstruct(C: ConcreteConstruct) {
                             hasAction(A);
                             inFrame(unfoldFrame);
                             unfoldedFrom(N);
-                            hasTransition(T);
+                            (route is class:TransitionSpec) ? hasTransition(route as class:TransitionSpec);
                         }
                     );
                     unfoldPrev +=> directlyBeforeOf(L);
@@ -618,7 +632,7 @@ fragment unfoldNewConstruct(C: ConcreteConstruct) {
                     {
                         hasAction(N);
                         inFrame(unfoldFrame);
-                        hasTransition(T);
+                        (route is class:TransitionSpec) ? hasTransition(route as class:TransitionSpec);
                         (N=>hasValue()) ? hasValue(findUnusedValue(N));
                     }
                 );
@@ -626,7 +640,7 @@ fragment unfoldNewConstruct(C: ConcreteConstruct) {
                 unfoldPrev = L;
                 if (N=>hasValue()) L->hasValue.used = true;
                 if (N=>hasEffects()) applyInterruptionMode(N->hasEffects, S, L);
-                if (T=>hasEffects()) applyInterruptionMode(T->hasEffects, S, transitionSource);
+                applyTransitionEffects(L, transitionSource);
                 // Затем то, во что оно разворачивается (BEGIN нового конструкта), если оно прозрачное.
                 // Для вызова (T с add_frame: func -> тело функции) BEGIN открывает новый кадр
                 L = +obj : TraceAct (
@@ -649,7 +663,7 @@ fragment unfoldNewConstruct(C: ConcreteConstruct) {
                         {
                             hasAction(N);
                             inFrame(unfoldFrame);
-                            hasTransition(T);
+                            (route is class:TransitionSpec) ? hasTransition(route as class:TransitionSpec);
                             (N=>hasValue()) ? hasValue(findUnusedValue(N));
                         }
                     );
@@ -657,7 +671,7 @@ fragment unfoldNewConstruct(C: ConcreteConstruct) {
                     unfoldPrev = L;
                     if (N=>hasValue()) L->hasValue.used = true;
                     if (N=>hasEffects()) applyInterruptionMode(N->hasEffects, S, L);
-                    if (T=>hasEffects()) applyInterruptionMode(T->hasEffects, S, transitionSource);
+                    applyTransitionEffects(L, transitionSource);
                 });
             };
             conclude : true with ({
@@ -666,7 +680,7 @@ fragment unfoldNewConstruct(C: ConcreteConstruct) {
                     {
                         hasAction(N);
                         inFrame(unfoldFrame);
-                        hasTransition(T);
+                        (route is class:TransitionSpec) ? hasTransition(route as class:TransitionSpec);
                         (N=>hasValue()) ? hasValue(findUnusedValue(N));
                     }
                 );
@@ -675,7 +689,7 @@ fragment unfoldNewConstruct(C: ConcreteConstruct) {
                 unfoldPrev = L;
                 if (N=>hasValue()) P->hasValue.used = true;
                 if (N=>hasEffects()) applyInterruptionMode(N->hasEffects, S, L);
-                if (T=>hasEffects()) applyInterruptionMode(T->hasEffects, S, transitionSource);
+                applyTransitionEffects(L, transitionSource);
             });
         };
     }
@@ -733,12 +747,12 @@ fragment classifyAction(N: ConcreteAction) {
                                 hasAction(N);
                                 inFrame(L->inFrame);
                                 (N=>hasValue()) ? hasValue(findUnusedValue(N));
-                                hasTransition(T);
+                                (route is class:TransitionSpec) ? hasTransition(route as class:TransitionSpec);
                             }
                         );
                         if (N=>hasValue()) P->hasValue.used = true;
                         if (N=>hasEffects()) applyInterruptionMode(N->hasEffects, S, P);
-                        if (T=>hasEffects()) applyInterruptionMode(T->hasEffects, S, transitionSource);
+                        applyTransitionEffects(P, transitionSource);
                         opaquePrev +=> directlyBeforeOf(P);
                         L = P
                     });
@@ -766,12 +780,12 @@ fragment classifyAction(N: ConcreteAction) {
                                 hasAction(N);
                                 inFrame(L->inFrame);
                                 (N=>hasValue()) ? hasValue(findUnusedValue(N));
-                                hasTransition(T);
+                                (route is class:TransitionSpec) ? hasTransition(route as class:TransitionSpec);
                             }
                         );
                         if (N=>hasValue()) L->hasValue.used = true;
                         if (N=>hasEffects()) applyInterruptionMode(N->hasEffects, S, L);
-                        if (T=>hasEffects()) applyInterruptionMode(T->hasEffects, S, transitionSource);
+                        applyTransitionEffects(L, transitionSource);
                         Prev +=> directlyBeforeOf(L);
                     });
                 }
@@ -854,52 +868,53 @@ tpg CtrlFlow_findCorrect(S: TraceState, P: TraceAct) {
 
             `fragment`:findLastTracedAction(L) out null;
         
-            // Ищем переход из роли последнего действия. condition_value — фильтр (valueFits),
-            // ранжирование только по прерыванию: переход под текущий режим важнее any/без ограничений.
-            // Один поиск вместо двух с merge: merge копирует всё продолжение графа.
-            var T: TransitionSpec = find TransitionSpec t {
+            // При вынужденном выходе известна только роль. У явного перехода по режиму приоритет.
+            var route: AbstractSpec = if (
+                S.interruption_mode != InterruptionType:none and hasImplicitEnd(L->hasAction) and
+                not hasInterruptionTransition(L)
+            ) (find AbstractSpec spec { $spec == L->hasAction->belongsTo->derivedFrom->implicitEndAction })
+            else (find TransitionSpec t {
                 transitionFrom($t, L) and valueFits($t, L) and (
-                    interruptionSpecific($t, S) or
-                    interruptionAllowed($t, S) and not forAny TransitionSpec specific {
-                        transitionFrom($specific, L) and interruptionSpecific($specific, S) and valueFits($specific, L)
-                    }
+                    interruptionSpecific($t, S) or interruptionAllowed($t, S) and not hasInterruptionTransition(L)
                 )
-            } out true else {conclude : error [exception = true; exceptionName = "AmbiguousOrMissingTransition";];};
+            }) out true else {conclude : error [exception = true; exceptionName = "AmbiguousOrMissingTransition";];};
+            var target: ActionSpec = if (route is class:TransitionSpec)
+                (route as class:TransitionSpec)->to_ else (route as class:ActionSpec);
 
             // По найденному переходу ищем конкретное действие
             // (при strict_order = false — самое раннее в цепочке ещё не выполненное действие роли:
             // это порядок подсказки, проверка принимает и остальные)
             var N: ConcreteAction = find ConcreteAction a {
                 $a != L->hasAction and
-                $a->derivedFrom == T->to_ and
+                $a->derivedFrom == target and
                 $a->belongsTo == L->hasAction->belongsTo and
                 (
-                    not T->to_.strict_order or
+                    not target.strict_order or
                     not L->hasAction=>directlyBeforeOf() // либо действие не в цепочке, либо выбираем такое, которое сразу после L
                     or ( // если вдруг одни и те же действия идут подряд в одной цепочке
                         $a=>afterOf(L->hasAction) and
                         not forAny ConcreteAction mid {
                             $mid != $a and
-                            $mid->derivedFrom == T->to_ and
+                            $mid->derivedFrom == target and
                             $mid->belongsTo == $a->belongsTo and
                             $mid=>afterOf(L->hasAction) and
                             $a=>afterOf($mid)
                         }
                     )
                     or ( // если вдруг мы возвращаемся в действие назад, которое ранее проходили, и у него например есть не used значения
-                        not T=>to_when_absent() and // без него в завершении однотипных действий (например, блок statement) неправильно выбирает действие, правильно ли??
+                        route is class:TransitionSpec and not (route as class:TransitionSpec)=>to_when_absent() and
                         not forAny ConcreteAction fwd {
-                            $fwd->derivedFrom == T->to_ and
+                            $fwd->derivedFrom == target and
                             $fwd->belongsTo == L->hasAction->belongsTo and
                             $fwd=>afterOf(L->hasAction)
                         }
                     )
                 ) and (
-                    T->to_.strict_order or (
+                    target.strict_order or (
                         not doneInCurrentPass($a, L->inFrame) and
                         not forAny ConcreteAction earlier {
                             $earlier != $a and
-                            $earlier->derivedFrom == T->to_ and
+                            $earlier->derivedFrom == target and
                             $earlier->belongsTo == $a->belongsTo and
                             not doneInCurrentPass($earlier, L->inFrame) and
                             $a=>afterOf($earlier)
@@ -910,6 +925,7 @@ tpg CtrlFlow_findCorrect(S: TraceState, P: TraceAct) {
                 // Если для основного target role нет concrete-action, пробуем fallback
                 // из TransitionSpec.to_when_absent. Это общий механизм для branch/END
                 // и других случаев, когда переход определен, но прямой цели в AST нет.
+                var T: TransitionSpec = route as class:TransitionSpec;
                 var N_absent: ConcreteAction = find ConcreteAction a {
                     $a != L->hasAction and
                     forAny ActionSpec absent {

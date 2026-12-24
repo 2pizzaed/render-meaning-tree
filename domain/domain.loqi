@@ -337,6 +337,7 @@ class ConstructSpec : AbstractSpec {
 	obj prop implicit: bool ; // не записана в коде, выполняется неявно
 
 	rel hasActions(ActionSpec) : {1 -> *} ;
+	rel implicitEndAction(ActionSpec) : {* -> 1} ;
 	rel hasTransitions(TransitionSpec) : {1 -> *};
 	// rel hasEffects(Effect): {* -> 1} ; не нужно т.к. этот эффект автоматически привязывается к ActionSpec этого конструкта с ролью END (см. ActionSpec->hasEffects)
 } [

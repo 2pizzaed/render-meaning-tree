@@ -2103,6 +2103,128 @@ def test_interruption_type_match_in_both_graphs(
     assert registry.trace_state.interruption_mode is InterruptionType.NONE
 
 
+@pytest.mark.parametrize("exit_kind", ["normal", "forced", "explicit", "stop", "stop_on_exit"])
+@pytest.mark.parametrize("check", [False, True])
+def test_implicit_end_action_precedes_end(tmp_path: Path, exit_kind: str, check: bool) -> None:
+    # Второй оператор играет роль завершающего действия блока.
+    first_line = "x = 0" if exit_kind == "normal" else "break"
+    registry = _build_registry(f"while flag:\n    {first_line}\n    y = 1\nz = 2", language="python")
+    first = _role_action(registry, 2, "first")
+    finish = _role_action(registry, 3, "next")
+    block = first.parent
+    block.rule.implicit_end_action = "next"
+    # Обход короткой ветви автомата может обнаружить завершающую роль раньше остальных.
+    finish.registration_order, first.registration_order = first.registration_order, finish.registration_order
+    block.end_action().rule.opaque = True
+    transition = next(t for t in block.rule.transitions if t.from_role == "item")
+    transition.to_role = "END"
+    transition.to_when_absent = None
+    if exit_kind == "explicit":
+        transition.constraints = ConstraintsDeclaration(interruption_mode=InterruptionType.BREAK)
+    if exit_kind == "stop":
+        finish.effects = EffectDeclaration(interruption_stop=InterruptionType.BREAK)
+    if exit_kind == "stop_on_exit":
+        finish.rule.effects = EffectDeclaration(interruption_stop=InterruptionType.BREAK)
+    _solve_find_correct_once(tmp_path, registry)
+    _solve_find_correct_once(tmp_path, registry)
+    assert registry.trace_acts[-1].action is first
+    if check:
+        registry.variables["A"] = _role_action(registry, 4, "next")
+        skipped = _run_check(tmp_path, registry)
+        assert skipped.result is False and not skipped.exceptions
+        for action in (block.end_action(), finish):
+            registry.variables["A"] = action
+            result = solve_pipeline_reasoning(
+                tmp_path, registry, model_dir=Path("domain"), json_trace=True, restore_exported_trace=False
+            ).result
+            assert result.result is (action is finish) and not result.exceptions
+            if exit_kind == "forced":
+                assert isinstance(result.trace, dict)
+                kind = ExplanationType.HINT if action is finish else ExplanationType.ERROR
+                tree = collect_explanations_from_trace(kind, result.trace)
+                ru = flatten_explanation_texts(tree, loc_code="RU", variables={})
+                en = flatten_explanation_texts(tree, loc_code="EN", variables={})
+                assert any("на строках 2-3" in text for text in ru)
+                assert any("on lines 2-3" in text for text in en)
+                assert ("на строке 3" in " ".join(ru)) == (action is finish)
+                assert ("on line 3" in " ".join(en)) == (action is finish)
+            if action is finish:
+                _restore_check_trace(registry, result)
+        del registry.variables["A"]
+    else:
+        _solve_find_correct_once(tmp_path, registry)
+    assert registry.trace_acts[-1].action is finish
+    assert (registry.trace_acts[-1].used_transition is not None) == (exit_kind in ("normal", "explicit"))
+    mode = InterruptionType.NONE if exit_kind in ("normal", "stop") else InterruptionType.BREAK
+    assert registry.trace_state.interruption_mode is mode
+    _solve_find_correct_once(tmp_path, registry)
+    assert sum(act.action is finish for act in registry.trace_acts) == 1
+    assert any(act.action is block.end_action() for act in registry.trace_acts)
+
+
+def _assert_next_in_both_graphs(tmp_path: Path, registry: SituationRegistry, expected: Action) -> None:
+    """Проверить приём шага в main и продолжить ту же трассу через findCorrect."""
+    registry.variables["A"] = expected
+    result = _run_check(tmp_path, registry)
+    assert result.result is True and not result.exceptions
+    del registry.variables["A"]
+    _solve_find_correct_once(tmp_path, registry)
+    assert registry.trace_acts[-1].action is expected
+
+
+@pytest.mark.parametrize("present", [False, True])
+def test_implicit_end_fallback_and_transparent_body(tmp_path: Path, present: bool) -> None:
+    code = IF_WITH_ELSE if present else "if a > b:\n    x = 1\nz = 3"
+    registry = _build_registry(code, language="python")
+    cond = _role_action(registry, 1, "first_cond")
+    cond.values = [SemanticValue(False)]
+    rule = cond.parent.rule
+    rule.implicit_end_action = "else_branch"
+    next_cond = next(t for t in rule.transitions if t.to_role == "next_cond")
+    next_cond.to_when_absent = "END"
+    _solve_find_correct_once(tmp_path, registry)
+    expected = _role_action(registry, 4, "first") if present else _role_action(registry, 3, "next")
+    _assert_next_in_both_graphs(tmp_path, registry, expected)
+    assert any(act.action.rule.role == "else_branch" for act in registry.trace_acts) == present
+
+
+@pytest.mark.parametrize("present", [False, True])
+def test_implicit_end_on_break_skips_missing_or_runs_transparent_action(tmp_path: Path, present: bool) -> None:
+    code = "while flag:\n    break\n    y = 1\nz = 2" if present else WHILE_BREAK
+    registry = _build_registry(code, language="python")
+    block = _role_action(registry, 2, "first").parent
+    block.rule.implicit_end_action = "next"
+    if present:
+        _role_action(registry, 3, "next").rule.opaque = False
+    _solve_find_correct_once(tmp_path, registry)
+    _solve_find_correct_once(tmp_path, registry)
+    expected = _role_action(registry, 4 if present else 3, "next")
+    _assert_next_in_both_graphs(tmp_path, registry, expected)
+    assert sum(act.action in block.action_by_role("next") for act in registry.trace_acts) == int(present)
+    assert registry.trace_state.interruption_mode is InterruptionType.NONE
+
+
+def test_explicit_interruption_transition_precedes_implicit_end(tmp_path: Path) -> None:
+    registry = _build_registry(IF_WITH_ELSE, language="python")
+    cond = _role_action(registry, 1, "first_cond")
+    cond.values = [SemanticValue(None)]
+    cond.effects = EffectDeclaration(interruption_start=InterruptionType.RETURN)
+    rule = cond.parent.rule
+    rule.implicit_end_action = "else_branch"
+    _role_action(registry, 2, "first").parent.begin_action().rule.opaque = True
+    for transition in rule.transitions:
+        if transition.to_role == "if_branch":
+            transition.constraints = ConstraintsDeclaration(interruption_mode=InterruptionType.RETURN)
+            transition.effects = EffectDeclaration(interruption_stop=InterruptionType.RETURN)
+    _solve_find_correct_once(tmp_path, registry)
+    registry.variables["A"] = _role_action(registry, 4, "else_branch")
+    wrong = _run_check(tmp_path, registry)
+    assert wrong.result is False and not wrong.exceptions
+    expected = _role_action(registry, 2, "if_branch")
+    _assert_next_in_both_graphs(tmp_path, registry, expected)
+    assert registry.trace_state.interruption_mode is InterruptionType.NONE
+
+
 @pytest.mark.parametrize("check", [True, False])
 def test_typed_interruption_starts_and_stops(tmp_path: Path, check: bool) -> None:
     registry = _build_registry(WHILE_BREAK, language="python")

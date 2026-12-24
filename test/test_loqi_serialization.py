@@ -209,6 +209,23 @@ def test_serialize_loqi_action_declaration_respects_explicit_opaque() -> None:
     assert "is_opaque = false;" in rendered
 
 
+def test_implicit_end_links_existing_action_spec() -> None:
+    rule = ConstructDeclaration.from_dict(
+        "demo",
+        {
+            "kind": "compound",
+            "ast_node": "demo",
+            "implicit_end_action": "finish",
+            "actions": [{"role": "finish"}],
+            "transitions": [{"from": "BEGIN", "to": "END"}, {"from": "finish", "to": "END"}],
+        },
+    )
+    rendered = serialize_loqi(rule)
+    assert "implicitEndAction(action_finish);" in rendered
+    assert rendered.count(" : TransitionSpec {") == 2
+    assert rendered.count("obj action_finish : ActionSpec {") == 1
+
+
 def test_serialize_loqi_to_when_absent_supports_single_and_many_roles() -> None:
     construct = ConstructDeclaration(
         name="loop",

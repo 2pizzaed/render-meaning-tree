@@ -256,11 +256,11 @@ lambda transitionLeads(t: TransitionSpec, fromA: ConcreteAction, toA: ConcreteAc
         )
     );
 
-// Ограничение перехода по режиму прерывания выполняется.
+// При досрочном выходе через завершающую роль обычный переход не заменяет явный для этого режима.
 lambda interruptionOk(t: TransitionSpec, S: TraceState) =
-    not t=>hasConstraints() or
-    t->hasConstraints.interruption_mode == S.interruption_mode or
-    t->hasConstraints.interruption_mode == InterruptionType:any;
+    t=>hasConstraints() and t->hasConstraints.interruption_mode == S.interruption_mode or
+    (not t=>hasConstraints() or t->hasConstraints.interruption_mode == InterruptionType:any) and
+    (S.interruption_mode == InterruptionType:none or not t->belongsTo=>implicitEndAction());
 
 lambda checksInterruptionType(t: TransitionSpec, fromA: ConcreteAction, toA: ConcreteAction) =
     transitionLeads(t, fromA, toA, fromA->belongsTo) and
@@ -307,6 +307,20 @@ lambda conditionOk(t: TransitionSpec, fromA: ConcreteAction, cur: TraceAct) =
     not hasConditionValue(fromA) or
     (hasTypeConstraint(t->hasConstraints) and t->hasConstraints.condition_value == OptionalBool:`null`) or
     transitionValue(fromA, cur).bool_value == t->hasConstraints.condition_value;
+
+lambda isImplicitEnd(a: ConcreteAction) =
+    a->belongsTo->derivedFrom=>implicitEndAction(a->derivedFrom);
+
+// Вынужденный выход не связан с переходом. Явное правило для текущего режима имеет приоритет.
+lambda forcedImplicitEnd(fromA: ConcreteAction, toA: ConcreteAction) =
+    S.interruption_mode != InterruptionType:none and isImplicitEnd(toA) and
+    fromA->belongsTo == toA->belongsTo and not isImplicitEnd(fromA) and
+    not forAny TransitionSpec specific {
+        $specific->belongsTo == fromA->belongsTo->derivedFrom and
+        $specific->from_ == fromA->derivedFrom and $specific=>hasConstraints() and
+        $specific->hasConstraints.interruption_mode == S.interruption_mode and
+        typeOk($specific, fromA, P) and conditionOk($specific, fromA, P)
+    };
 
 // Декомпозиция, п. 7; шаг 5.2.2.2: обе роли ведут сразу в завершение — это альтернативные ветви.
 lambda branchAlternatives(fromA: ConcreteAction, toA: ConcreteAction, C: ConcreteConstruct) =
@@ -530,7 +544,7 @@ fragment commitCorrectAction() {
         interruptionOk($t, S) and
         typeOk($t, DpFin, P) and conditionOk($t, DpFin, P)
     } out true else {
-        // При входе или вынужденном завершении без перехода применяем эффекты правила явно.
+        // Эффекты BEGIN и END применяем сразу. Эффекты завершающей роли относятся к выходу из неё.
         var ExpandsNT: ConcreteConstruct = find ConcreteConstruct cc {
             A->derivedFrom.role != "BEGIN" and
             A->derivedFrom.role != "END" and
@@ -550,7 +564,7 @@ fragment commitCorrectAction() {
                 );
                 Prev +=> directlyBeforeOf(P);
                 if (A=>hasValue()) P->hasValue.used = true;
-                if (A->derivedFrom=>hasEffects()) applyInterruptionMode(A->derivedFrom->hasEffects, S, P);
+                if (not isImplicitEnd(A) and A->derivedFrom=>hasEffects()) applyInterruptionMode(A->derivedFrom->hasEffects, S, P);
                 if (A=>hasEffects()) applyInterruptionMode(A->hasEffects, S, P);
                 Prev = P;
                 P = +obj : TraceAct (
@@ -576,7 +590,7 @@ fragment commitCorrectAction() {
             );
             Prev +=> directlyBeforeOf(P);
             if (A=>hasValue()) P->hasValue.used = true;
-            if (A->derivedFrom=>hasEffects()) applyInterruptionMode(A->derivedFrom->hasEffects, S, P);
+            if (not isImplicitEnd(A) and A->derivedFrom=>hasEffects()) applyInterruptionMode(A->derivedFrom->hasEffects, S, P);
             if (A=>hasEffects()) applyInterruptionMode(A->hasEffects, S, P)
         });
     };
@@ -858,6 +872,23 @@ fragment checkLevel(C: ConcreteConstruct) {
                     skill = "containing_action_before_inner" ;
                     RU.explanation = "Вложенные действия выполняются только во время выполнения той части, в которую они входят. Так как выполнение ${Da}[case='р'] ещё не началось, ${A} сейчас не выполняется." ;
                     EN.explanation = "Nested actions are executed only while the part containing them runs. The ${Da} has not started yet, so the ${A} inside it is not executed now." ;
+                ];
+            };
+
+            ask (forcedImplicitEnd(Dp, Da)) out false else {
+                conclude: correct [
+                    RU.explanation = "Даже при досрочном выходе из ${C}[case='р'] нужно выполнить ${Da}." ;
+                    EN.explanation = "Even when leaving the ${C} early, the ${Da} must run." ;
+                ];
+            };
+            ask (Da->derivedFrom.role == "END" and not isImplicitEnd(Dp) and
+                C->derivedFrom=>implicitEndAction() and forAny ConcreteAction finish {
+                    $finish->belongsTo == C and isImplicitEnd($finish)
+                }
+            ) out false else {
+                conclude: error [
+                    RU.explanation = "Завершать ${C} рано. Перед выходом нужно выполнить ещё одно действие." ;
+                    EN.explanation = "It is too early to finish the ${C}. Another action must run before leaving it." ;
                 ];
             };
 
@@ -2022,12 +2053,17 @@ tpg CtrlFlow_check(S: TraceState, P: TraceAct, A: ConcreteAction, V: SemanticVal
         ];
     };
 
-    // Шаг 3.2: явный переход по типу прерывания проверяем на шаге 5 наряду с другими ограничениями.
+    // Шаг 3.2: явный переход и действие перед выходом проверяем на шаге 5.
     ask (
         S.interruption_mode != InterruptionType:none and
-        not forAny TransitionSpec t { checksInterruptionType($t, P->hasAction, A) } and
+        not forAny TransitionSpec t {
+            checksInterruptionType($t, P->hasAction, A) or
+            A->belongsTo->derivedFrom=>implicitEndAction() and
+            transitionLeads($t, roleActionOf(P->hasAction, A->belongsTo), A, A->belongsTo) and
+            interruptionOk($t, S)
+        } and
         not (
-            A->derivedFrom.role == "END" and
+            (A->derivedFrom.role == "END" or isImplicitEnd(A)) and
             isConstructOpen(A->belongsTo) and
             isAncestorOrSelf(P->hasAction->belongsTo, A->belongsTo)
         )

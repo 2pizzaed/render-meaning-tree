@@ -76,6 +76,10 @@ class ConstructDeclarationAdapter:
             ),
             relationship_links=(
                 *ctx.relationship_links("hasActions", action_refs),
+                *ctx.relationship_links(
+                    "implicitEndAction",
+                    action_refs_by_role[obj.implicit_end_action] if obj.implicit_end_action is not None else None,
+                ),
                 *ctx.relationship_links("hasTransitions", transition_refs),
             ),
             metadata=_metadata_entries(ctx, obj.metadata),

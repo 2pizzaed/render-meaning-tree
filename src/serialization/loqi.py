@@ -45,6 +45,7 @@ class RelationshipLink:
     name: str
     targets: tuple[LoqiObjectRef, ...]
     metadata: tuple[LoqiMetadataEntry, ...] = ()
+    parameters: tuple[LoqiScalar, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,8 +166,6 @@ class LoqiAdapterContext:
         value_map: dict[Any, str] | None = None,
     ) -> LoqiMetadataEntry:
         scalar = self.to_scalar(value, enum_name=enum_name, value_map=value_map)
-        if scalar is None:
-            raise LoqiSerializationError(f"Metadata value for {name!r} cannot be None")
         return LoqiMetadataEntry(name=name, value=scalar)
 
     def object_metadata(self, entries: dict[str, Any]) -> tuple[LoqiMetadataEntry, ...]:
@@ -182,7 +181,7 @@ class LoqiAdapterContext:
         *,
         enum_name: str | None = None,
         value_map: dict[Any, str] | None = None,
-    ) -> LoqiScalar | None:
+    ) -> LoqiScalar:
         if value is None:
             if enum_name is None:
                 raise ValueError("Loqi scalar value cannot be None")
@@ -226,21 +225,26 @@ class LoqiAdapterContext:
         name: str,
         targets: Any,
         *,
+        parameters: tuple[LoqiScalar | Enum, ...] = (),
         metadata: tuple[LoqiMetadataEntry, ...] = (),
     ) -> RelationshipLink:
-        return RelationshipLink(name=name, targets=self.serialize_many(targets), metadata=metadata)
+        return RelationshipLink(
+            name=name,
+            targets=self.serialize_many(targets),
+            metadata=metadata,
+            parameters=tuple(self.to_scalar(value) for value in parameters),
+        )
 
     def relationship_links(
         self,
         name: str,
         targets: Any,
         *,
+        parameters: tuple[LoqiScalar | Enum, ...] = (),
         metadata: tuple[LoqiMetadataEntry, ...] = (),
     ) -> tuple[RelationshipLink, ...]:
-        return tuple(
-            RelationshipLink(name=name, targets=(target_ref,), metadata=metadata)
-            for target_ref in self.serialize_many(targets)
-        )
+        link = self.relationship(name, targets, parameters=parameters, metadata=metadata)
+        return tuple(replace(link, targets=(target,)) for target in link.targets)
 
     def serialize(
         self,
@@ -306,7 +310,10 @@ class LoqiRenderer:
         for link in loqi_object.relationship_links:
             if not link.targets:
                 continue
-            line = f"{self.INDENT}{link.name}({self._render_link_targets(link.targets)})"
+            line = f"{self.INDENT}{link.name}"
+            if link.parameters:
+                line += "<" + ", ".join(map(self._render_scalar, link.parameters)) + ">"
+            line += f"({self._render_link_targets(link.targets)})"
             line += self._render_metadata_block(link.metadata)
             lines.append(line + ";")
         lines.append("}" + self._render_metadata_block(tuple(loqi_object.metadata)))

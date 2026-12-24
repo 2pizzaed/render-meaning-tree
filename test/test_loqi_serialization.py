@@ -546,6 +546,22 @@ def test_rules_declarations_coerce_domain_enums() -> None:
     assert constraint.interruption_mode is InterruptionType.NONE
 
 
+def test_parameterized_links_preserve_targets_and_render_scalar_arguments() -> None:
+    serializer = LoqiSerializer()
+    ctx = LoqiAdapterContext(serializer)
+    owner = ConstraintsDeclaration()
+    serializer.serialize(owner)
+    targets = [ActionDeclaration(role="BEGIN"), ActionDeclaration(role="END")]
+    links = ctx.relationship_links("step", targets, parameters=(True, 2, 'a"b'))
+    obj = serializer.objects[0]
+    obj.relationship_links.extend(links)
+    index = LoqiRenderIndex(serializer.render_result())
+    assert index.targets(obj, "step") == serializer.objects[1:]
+    rendered = serializer.render()
+    assert 'step<true, 2, "a\\"b">(action_BEGIN);' in rendered
+    assert 'step<true, 2, "a\\"b">(action_END);' in rendered
+
+
 def test_serialize_loqi_omits_missing_constraint_fields() -> None:
     rendered = serialize_loqi(ConstraintsDeclaration(condition_value=None))
 

@@ -123,7 +123,6 @@ def test_serialize_loqi_construct_links_transitions_to_existing_actions() -> Non
         obj construct_if_statement : ConstructSpec {
             name = "if_statement";
             structure_type = StructureType:alternative;
-            procedure = false;
             inline = false;
             compound = true;
             typed = false;

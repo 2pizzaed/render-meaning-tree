@@ -354,7 +354,6 @@ class ConstructSpec : AbstractSpec {
 
 	// -------- вид конструкции (kind в constructs.yml) --------
 	obj prop structure_type: StructureType ;
-	obj prop procedure: bool ; // определение процедуры: функции, метода, конструктора или деструктора
 	obj prop inline: bool ; // однострочная конструкция
 	obj prop compound: bool ; // содержит действия, раскрывающиеся во вложенные конструкции
 	obj prop typed: bool ; // значение - тип (например, исключения), выбирает дальнейший ход выполнения

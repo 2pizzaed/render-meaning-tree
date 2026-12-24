@@ -5,6 +5,12 @@
   "method_definition": {
     "identifier_path": ["declaration", "name"]
   },
+  "object_constructor_definition": {
+    "identifier_path": ["declaration", "name"]
+  },
+  "object_destructor_definition": {
+    "identifier_path": ["declaration", "name"]
+  },
   "function_call": {
     "metadata": {"locale_trace_name": "function_call", "locale_pronoun": "he", "identifier": true},
     "identifier_path": ["function"]

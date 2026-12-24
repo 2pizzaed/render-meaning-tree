@@ -303,7 +303,6 @@ class ConstructSpec : AbstractSpec {
 
 	// -------- вид конструкции (kind в constructs.yml) --------
 	obj prop structure_type: StructureType ;
-	obj prop procedure: bool ; // определение процедуры: функции, метода, конструктора или деструктора
 	obj prop inline: bool ; // однострочная конструкция
 	obj prop compound: bool ; // содержит действия, раскрывающиеся во вложенные конструкции
 	obj prop typed: bool ; // значение - тип (например, исключения), выбирает дальнейший ход выполнения
@@ -390,7 +389,7 @@ class CallSignature {
 	rel hasReturnType(Type) : {* -> 1} ;
 	rel hasArguments(CallArgument): {* -> 1} ; // начало связного списка
 
-	rel belongsToProcedureBody(ConcreteConstruct): {* -> 1} ; // тело функции, в которую можно войти
+	rel belongsToProcedureBody(CallableUnitConstruct): {1 -> 1} ; // определение процедуры
 	rel belongsToCall(ConcreteConstruct): {* -> 1} ; // место вызова фактической сигнатуры; вместо связи с телом
 } [
 	RU.localizedName = "прототип вызова" ;
@@ -429,6 +428,14 @@ class ConcreteConstruct : ASTEntity {
 	RU.localizedName = "конструкция" ;
 	RU.localizedNameCases = "конструкция|конструкции|конструкции|конструкцию|конструкцией|конструкции" ;
 	EN.localizedName = "construct" ;
+]
+
+class CallableUnitConstruct : ConcreteConstruct {
+    rel hasSignature(CallSignature) : opposite to CallSignature->belongsToProcedureBody ;
+} [
+    RU.localizedName = "определение процедуры" ;
+    RU.localizedNameCases = "определение|определения|определению|определение|определением|определении" ;
+    EN.localizedName = "procedure definition" ;
 ]
 
 class ConcreteAction : ASTEntity {

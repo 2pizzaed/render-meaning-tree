@@ -162,9 +162,8 @@ lambda frameServes(X: TraceAct, C: ConcreteConstruct) =
     forAny ConcreteConstruct fxFunc {
         $fxFunc == frameConstruct(X) and
         isAncestorOrSelf(C, $fxFunc) and
-        not forAny ConcreteConstruct fxInner {
+        not forAny CallableUnitConstruct fxInner {
             $fxInner != $fxFunc and
-            $fxInner->derivedFrom.procedure and
             isAncestorOrSelf(C, $fxInner) and
             $fxInner=>hasAncestor($fxFunc)
         }
@@ -459,7 +458,7 @@ fragment commitCorrectAction() {
             ask (forAny TraceAct t {
                 $t=>afterOf(P0) and
                 $t->hasAction->derivedFrom.role == "BEGIN" and
-                $t->hasAction->belongsTo->derivedFrom.procedure
+                $t->hasAction->belongsTo is class:CallableUnitConstruct
             }) out false else {
                 conclude: correct [
                     skill = "function_body_runs_on_call" ;
@@ -471,7 +470,7 @@ fragment commitCorrectAction() {
             ask (forAny TraceAct t {
                 $t=>afterOf(P0) and
                 $t->hasAction->derivedFrom.role == "END" and
-                $t->hasAction->belongsTo->derivedFrom.procedure
+                $t->hasAction->belongsTo is class:CallableUnitConstruct
             }) out false else {
                 conclude: correct [
                     skill = "function_not_resumed_after_exit" ;
@@ -1511,10 +1510,9 @@ fragment confirmDefinitionChoice(actual: CallSignature, formal: CallSignature, R
 
 
 fragment checkProcedureBinding() {
-    var selectedProcedure: ConcreteConstruct = findExtreme inner [
+    var selectedProcedure: CallableUnitConstruct = findExtreme inner [
         $inner == $candidate or $inner=>hasAncestor($candidate)
-    ] among ConcreteConstruct candidate {
-        $candidate->derivedFrom.procedure and
+    ] among CallableUnitConstruct candidate {
         isAncestorOrSelf(A->belongsTo, $candidate)
     } out true else { conclude: null; };
     ask (P->inFrame->hasAction->derivedFrom.role == "func") out true else { conclude: null; };
@@ -1543,10 +1541,8 @@ fragment checkProcedureBinding() {
     ask (hasReceiver(callSignature, receiverAct) and not callSignature=>hasDeclaredOwner() and not knownObjectClass(receiverAct)) out false else {
         conclude: error [exception = true; exceptionName = "UnknownReceiverClass";];
     };
-    var selectedSignature: CallSignature = find CallSignature formal {
-        $formal=>belongsToProcedureBody() and
-        $formal->belongsToProcedureBody == selectedProcedure
-    } out true else { conclude: null; };
+    ask (selectedProcedure=>hasSignature()) out true else { conclude: null; };
+    var selectedSignature: CallSignature = selectedProcedure->hasSignature;
     // Определение с другим именем — не выбор между определениями этого вызова:
     // вход в него объясняют общие проверки (тело выполняется только при своём вызове).
     ask (callSignature.name == selectedSignature.name) out true else { conclude: null; };
@@ -1818,13 +1814,11 @@ tpg CtrlFlow_check(S: TraceState, P: TraceAct, A: ConcreteAction, V: SemanticVal
     `fragment`:autoPassedRefinement() out null;
     // Шаг 3.1: в функцию ещё не входили либо она уже завершилась.
     // До 2б: закрытое тело функции объясняет ошибку точнее, чем израсходованные значения.
-    ask (forAny ConcreteConstruct fd {
-        $fd->derivedFrom.procedure and
+    ask (forAny CallableUnitConstruct fd {
         isAncestorOrSelf(A->belongsTo, $fd) and
         not isConstructOpen($fd)
     }) out false else {
-        ask (forAny ConcreteConstruct fd {
-            $fd->derivedFrom.procedure and
+        ask (forAny CallableUnitConstruct fd {
             isAncestorOrSelf(A->belongsTo, $fd) and
             not forAny TraceAct b {
                 $b->hasAction->belongsTo == $fd and
@@ -1833,8 +1827,7 @@ tpg CtrlFlow_check(S: TraceState, P: TraceAct, A: ConcreteAction, V: SemanticVal
         }) {
             true -> {
                 // Для объяснения выбираем самую внешнюю функцию с выбранным действием без вызова.
-                var UncalledFunc: ConcreteConstruct = findExtreme outer [isAncestorOrSelf($c, $outer)] among ConcreteConstruct c {
-                    $c->derivedFrom.procedure and
+                var UncalledFunc: CallableUnitConstruct = findExtreme outer [isAncestorOrSelf($c, $outer)] among CallableUnitConstruct c {
                     isAncestorOrSelf(A->belongsTo, $c) and
                     not forAny TraceAct b {
                         $b->hasAction->belongsTo == $c and
@@ -1851,8 +1844,7 @@ tpg CtrlFlow_check(S: TraceState, P: TraceAct, A: ConcreteAction, V: SemanticVal
             }
             false -> {
                 // Для объяснения выбираем самую внешнюю завершившуюся функцию с выбранным действием.
-                var FinishedFunc: ConcreteConstruct = findExtreme outer [isAncestorOrSelf($c, $outer)] among ConcreteConstruct c {
-                    $c->derivedFrom.procedure and
+                var FinishedFunc: CallableUnitConstruct = findExtreme outer [isAncestorOrSelf($c, $outer)] among CallableUnitConstruct c {
                     isAncestorOrSelf(A->belongsTo, $c) and
                     not isConstructOpen($c)
                 } out true else {

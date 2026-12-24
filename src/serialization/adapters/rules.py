@@ -68,7 +68,6 @@ class ConstructDeclarationAdapter:
             properties=(
                 ctx.property("name", obj.name),
                 ctx.property("structure_type", obj.kind.structure),
-                ctx.property("procedure", obj.kind.procedure),
                 ctx.property("inline", obj.kind.inline),
                 ctx.property("compound", obj.kind.compound),
                 ctx.property("typed", obj.kind.typed),

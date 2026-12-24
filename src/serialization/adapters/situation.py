@@ -141,7 +141,7 @@ class ConstructAdapter:
         return f"construct_{obj.rule.name}_ast{obj.ast_id}"
 
     def type_name(self, obj: Construct) -> str:
-        return "ConcreteConstruct"
+        return "CallableUnitConstruct" if obj.rule.kind.procedure else "ConcreteConstruct"
 
     def describe(self, obj: Construct, ctx: LoqiAdapterContext) -> LoqiObjectSpec:
         current_object = ctx.require_current_object()

@@ -205,7 +205,8 @@ class NamingContext:
         self.rules = list(rules)
         self._constructs_by_ast_id = {
             ast_id: construct
-            for construct in self.index.objects_of_type("ConcreteConstruct")
+            for construct in result.objects
+            if construct.type_name in {"ConcreteConstruct", "CallableUnitConstruct"}
             if (ast_id := ast_id_of(construct)) is not None
         }
         # Конструкция на месте составного действия с собственным именем называется по нему:
@@ -356,6 +357,7 @@ def resolve_semantic_value(obj: LoqiObject, ctx: NamingContext) -> NameParts | s
 
 DEFAULT_NAME_RESOLVERS: Mapping[str, NameResolver] = {
     "ConcreteConstruct": resolve_construct,
+    "CallableUnitConstruct": resolve_construct,
     "ConcreteAction": resolve_action,
     "ActionSpec": resolve_action_spec,
     "TraceAct": resolve_trace_act,
@@ -398,7 +400,7 @@ def localized_name_entries(
     identifier: str | None = None
     if (
         metadata.raw_explanation is None
-        and metadata.trace_name in {"return", "function_body"}
+        and metadata.trace_name in {"return", "function_body", "method_body", "constructor_body", "destructor_body"}
         and ctx.code is not None
         and parts.ast_id is not None
     ):

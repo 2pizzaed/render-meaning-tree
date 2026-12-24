@@ -561,6 +561,15 @@ def test_each_call_has_its_own_actual_signature(tmp_path: Path) -> None:
     situation = tmp_path / "calls.loqi"
     situation.write_text(loqi, encoding="utf-8")
     assert validate_domain_loqi(situation, "domain", tag="python")
+    formal = serializer.object_name(definitions[0])
+    result = query_expression(
+        situation,
+        f"find CallableUnitConstruct D {{ $D=>hasSignature(obj:{formal}) }}",
+        model_dir="domain",
+        tag="python",
+    )
+    assert result is not None
+    assert list(result.objects) == [serializer.object_name(definitions[0].procedure_body)]
 
 
 def test_call_argument_types_follow_lexical_scope_and_nested_returns() -> None:

@@ -255,10 +255,6 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
         return group
 
     def _locate_construct_declaration(self, node: Node) -> ConstructDeclaration | None:
-        # Конструктор и деструктор имеют ту же структуру declaration/body,
-        # поэтому используют существующее правило определения процедуры.
-        if node["type"] in {"object_constructor_definition", "object_destructor_definition"}:
-            return next((rule for rule in self.registry.rules if rule.name == "func_def_structure"), None)
         return locate_construct_declaration_by_ast_node(
             node,
             self.registry.rules,
@@ -357,13 +353,7 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
         return action
 
     def _inline_effects_for_node(self, node: Node) -> EffectDeclaration | None:
-        inline_rule = locate_construct_declaration_by_ast_node(
-            node,
-            self.registry.rules,
-            type_matcher=self._matches_ast_node_type,
-            call_matcher=self._calls_program_procedure,
-            parent_type_lookup=self.code.ast.parent_type_of,
-        )
+        inline_rule = self._locate_construct_declaration(node)
         if inline_rule is None:
             return None
         # Эффект конструкта - эффект самого оператора, его несёт действие узла. Такие эффекты
@@ -531,13 +521,7 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
                 )
 
     def _is_noop_node(self, node: Node, construct: Construct) -> bool:
-        matched_rule = locate_construct_declaration_by_ast_node(
-            node,
-            self.registry.rules,
-            type_matcher=self._matches_ast_node_type,
-            call_matcher=self._calls_program_procedure,
-            parent_type_lookup=self.code.ast.parent_type_of,
-        )
+        matched_rule = self._locate_construct_declaration(node)
         if matched_rule is None:
             return False
         # Определение процедуры - не шаг последовательности операторов.

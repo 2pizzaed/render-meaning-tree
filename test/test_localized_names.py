@@ -390,6 +390,31 @@ def test_function_definition_is_named_as_function_body(trace_loqi: str) -> None:
     assert metadata["RU.localizedName"] == f"тело функции {_ID % 'foo'} на строках 1-2"
 
 
+def test_cpp_procedure_names_include_kind_identifier_and_lines() -> None:
+    registry = code_snippet_to_registry(
+        "struct A { A() {} ~A() {} int f() {return 2;} };", language="c++", mode="full"
+    )
+    _, loqi = registry_to_loqi(registry)
+    for kind, ru, name in (
+        ("method", "метода", "f"),
+        ("constructor", "конструктора", "A"),
+        ("destructor", "деструктора", "A"),
+    ):
+        match = re.search(
+            rf"^obj (construct_{kind}_def_structure_ast\d+) : CallableUnitConstruct \{{"
+            r"[^}]*ast_line = (\d+);[^}]*ast_line_end = (\d+);",
+            loqi, re.MULTILINE,
+        )
+        assert match is not None
+        lines = f"{match[2]}-{match[3]}"
+        assert _object_metadata(loqi, match[1]) == {
+            "EN.localizedName": f"{kind} body {_ID % name} on lines {lines}",
+            "RU.localizedName": f"тело {ru} {_ID % name} на строках {lines}",
+            "RU.localizedNameCases": _BODY_CASES,
+            "pronoun": "it",
+        }
+
+
 def test_function_body_includes_enclosing_function(trace_loqi: str) -> None:
     match = re.search(r"^obj (func_def_structure_action_func_body_ast\d+) :", trace_loqi, re.MULTILINE)
     assert match is not None
@@ -653,7 +678,9 @@ def test_ast_node_names_are_translated_in_every_language() -> None:
 
 
 def test_every_action_and_construct_gets_localized_name(trace_loqi: str) -> None:
-    object_ids = re.findall(r"^obj (\S+) : (?:ConcreteAction|ConcreteConstruct) ", trace_loqi, re.MULTILINE)
+    object_ids = re.findall(
+        r"^obj (\S+) : (?:ConcreteAction|ConcreteConstruct|CallableUnitConstruct) ", trace_loqi, re.MULTILINE
+    )
 
     assert object_ids
     assert [object_id for object_id in object_ids if "RU.localizedName" not in _object_metadata(trace_loqi, object_id)] == []

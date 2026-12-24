@@ -79,6 +79,30 @@ def test_method_with_local_body_has_construct_signature_and_buttons(
     assert validate_domain_loqi(situation, "domain", tag=language.replace("c++", "cpp"))
 
 
+def test_procedure_definitions_are_distinct_and_skipped_in_sequence(tmp_path: Path) -> None:
+    registry = code_snippet_to_registry(
+        "struct A { A() {} ~A() {} int f() {return 2;} }; "
+        "int f() {return 1;} A a; int x = 1;",
+        language="c++",
+        mode="full",
+    )
+    definitions = [
+        s.procedure_body for s in registry.call_signatures.values() if s.procedure_body
+    ]
+    assert len(definitions) == 4
+    assert {(c.rule.name, c.rule.kind.structure.value) for c in definitions} == {
+        ("func_def_structure", "function"),
+        ("method_def_structure", "method"),
+        ("constructor_def_structure", "constructor"),
+        ("destructor_def_structure", "destructor"),
+    }
+
+    registry.variables["P"] = registry.trace_acts[-1]
+    output = solve_graph_full_reasoning(tmp_path, registry, model_dir="domain")
+    assert output.result.result is True and not output.result.exceptions
+    assert not any(act.action.parent.rule.kind.procedure for act in registry.trace_acts)
+
+
 @pytest.mark.parametrize(
     ("language", "code", "expected"),
     [
@@ -365,7 +389,7 @@ def test_find_correct_binds_signatures_and_enters_definition(
         act.action.parent
         for act in registry.trace_acts
         if act.action.rule.role == "BEGIN"
-        and act.action.parent.rule.name == "func_def_structure"
+        and act.action.parent.rule.kind.procedure
     ]
     assert entries and all(entry is expected for entry in entries)
 
@@ -1258,10 +1282,7 @@ def test_unknown_types_do_not_choose_an_arbitrary_overload(tmp_path: Path) -> No
         error.exception_name == "AmbiguousOrMissingProcedure"
         for error in output.result.exceptions
     )
-    assert not any(
-        act.action.parent.rule.name == "func_def_structure"
-        for act in registry.trace_acts
-    )
+    assert not any(act.action.parent.rule.kind.procedure for act in registry.trace_acts)
 
 
 @pytest.mark.parametrize(

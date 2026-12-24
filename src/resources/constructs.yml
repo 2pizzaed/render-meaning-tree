@@ -650,23 +650,21 @@ block_structure:
       to_when_absent: END
 
 # --------------------------------
-# Определение функции
+# Определения процедур
 # --------------------------------
-func_def_structure:
+func_def_structure: &procedure_definition
   kind: function.compound
-  ast_node: ['function_definition', 'method_definition']
-  metadata:
-    # Определение «выполняется» только как тело функции при вызове: так его и называем.
+  ast_node: function_definition
+  metadata: &function_body
+    # В трассе определение обозначает выполнение тела при вызове.
     locale_trace_name: "function_body"
     locale_pronoun: "it"
     identifier: true
   actions:
-    - role: func_body
+    - &body_action
+      role: func_body
       kind: compound
-      metadata:
-        locale_trace_name: "function_body"
-        locale_pronoun: "it"
-        identifier: true
+      metadata: *function_body
       identification:
         property: 'body'
   transitions:
@@ -674,6 +672,39 @@ func_def_structure:
       to: func_body
     - from: func_body
       to: END
+
+method_def_structure:
+  <<: *procedure_definition
+  kind: method.compound
+  ast_node: method_definition
+  metadata: &method_body
+    <<: *function_body
+    locale_trace_name: method_body
+  actions:
+    - <<: *body_action
+      metadata: *method_body
+
+constructor_def_structure:
+  <<: *procedure_definition
+  kind: constructor.compound
+  ast_node: object_constructor_definition
+  metadata: &constructor_body
+    <<: *function_body
+    locale_trace_name: constructor_body
+  actions:
+    - <<: *body_action
+      metadata: *constructor_body
+
+destructor_def_structure:
+  <<: *procedure_definition
+  kind: destructor.compound
+  ast_node: object_destructor_definition
+  metadata: &destructor_body
+    <<: *function_body
+    locale_trace_name: destructor_body
+  actions:
+    - <<: *body_action
+      metadata: *destructor_body
 
 # --------------------------------
 # Вызов функции

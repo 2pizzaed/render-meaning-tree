@@ -40,8 +40,8 @@ from src.generator.value_plan import (
     default_condition_values,
     default_patterns,
     entry_counts,
-    is_receiver,
-    receiver_values,
+    type_values,
+    uses_type_values,
 )
 from src.generator.value_plan import plan_values as build_value_plan
 from src.json_search import JSONPath
@@ -165,7 +165,7 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
         construct_decl = self._eval_group_declaration(ast_id, node) or self._locate_construct_declaration(node)
         if not construct_decl:
             # Ветви if и switch - части своего ветвления, а не самостоятельные операторы.
-            is_branch = node_type == "condition_branch" or self.code.ast.instanceof(
+            is_branch = node_type in {"condition_branch", "catch_clause"} or self.code.ast.instanceof(
                 ast_id, "case_block"
             )
             if not is_branch and self.code.ast.instanceof(ast_id, "statement"):
@@ -637,8 +637,8 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
         for action in (*self.registry.all_actions(), *self.registry.anonymous_actions):
             if action.annotation is not None:
                 action.values = action.annotation.semantic_values()
-            elif is_receiver(action):
-                action.values = receiver_values(
+            elif uses_type_values(action):
+                action.values = type_values(
                     self.registry, action, entries.get(action.parent.ast_id)
                 )
             else:

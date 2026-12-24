@@ -475,8 +475,10 @@ fragment findLastTracedAction(last: TraceAct) {
     // было начато прерывание, нужно последовательно выходить из всех конструктов, пока не найдем остановку прерывания
     // либо переход, заданный для этого прерывания
     while (
-        S.interruption_mode != InterruptionType:none 
-        and last->hasAction->belongsTo->derivedFrom.structure_type != StructureType:program
+        S.interruption_mode != InterruptionType:none and (
+            last->hasAction->belongsTo->derivedFrom.structure_type != StructureType:program or
+            S.interruption_mode == InterruptionType:exception and last->hasAction->derivedFrom.role != "END"
+        )
     ) {
         body -> {
         // Найти последнее действие последнего вложенного конструкта, из которого еще не вышли
@@ -544,6 +546,10 @@ fragment findLastTracedAction(last: TraceAct) {
 
     // последнее вычисленное действие является END в его конструкте
     ask (last->hasAction->derivedFrom.role == "END") out false else {
+        // Неперехваченное исключение закрыло и программу. У неё нет внешней конструкции.
+        ask (last->hasAction->belongsTo->derivedFrom.structure_type == StructureType:program) out false else {
+            conclude: true with (P = last) [ skill = "everything_evaluated" ; ];
+        };
         // ищем еще незавершенное действие конструкта, который ближе к P (но не сам конструкт из P).
         // END ищется только в кадре акта: иначе END вложенной (рекурсивной) активации той же
         // функции "закрыл" бы акты внешней активации. Когда кадр закрыт целиком (END тела функции),

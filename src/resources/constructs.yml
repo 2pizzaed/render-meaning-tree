@@ -804,17 +804,14 @@ return_compound_action:
   ast_node:
     query:
       - type: return_statement
-        contains_any:
+        contains_any: &nested_calls
           key: "type"
-          value_in: [
-            'function_call',
-            'method_call', 'pointer_method_call' # могут быть другие вложенные конструкты
-          ]
-  actions:
+          value_in: [function_call, method_call, pointer_method_call]
+  actions: &nested_actions
     - role: content
       kind: optional
       opaque: false  # технический шаг к вложенным вызовам; шагом студента является сам оператор/условие
-  transitions:
+  transitions: &nested_transitions
     - from: BEGIN
       to: content
       to_when_absent: END
@@ -848,60 +845,100 @@ continue_action:
 
 
 # --------------------------------
-# Блок try-except c нетипизированной (неизбирательной) ловлей исключений
+# Выброс и перехват исключений
 # --------------------------------
-try_except_structure:
-  disabled: true  # TODO: not implemented yet
+throw_action:
+  kind: throw.inline.typed
+  ast_node: raise_exception_statement
+  metadata: &throw_metadata
+    locale_trace_name: throw
+    locale_pronoun: he
+  effects: &throw_effects
+    - interruption_start: exception
+
+throw_compound_action:
+  kind: throw.inline.compound.typed
+  preorder: true
+  ast_node:
+    query:
+      - type: raise_exception_statement
+        contains_any: *nested_calls
+  metadata: *throw_metadata
+  effects: *throw_effects
+  actions: *nested_actions
+  transitions: *nested_transitions
+
+try_structure:
   kind: try_catch.compound
+  ast_node: exception_catch_statement
   metadata:
-    locale_trace_name: 'catch'
+    locale_trace_name: 'try'
     locale_pronoun: 'he'
-  ast_node: exception_catch_statement 
   actions:
     - role: try
       kind: compound
-    - role: catch
+      identification:
+        property: 'body'
+    - role: first_catch
+      kind: inline.typed
+      opaque: false
+      identification:
+        property_path: 'catch_clauses / [0]'
+        role_in_list: first_in_list
+      metadata:
+        locale_trace_name: "catch"
+        locale_pronoun: "she"
+      generalization: catch
+    - role: next_catch
+      kind: inline.typed
+      opaque: false
+      identification:
+        origin: previous
+        property_path: '[next]'
+        role_in_list: next_in_list
+      metadata:
+        locale_trace_name: "catch"
+        locale_pronoun: "she"
+      generalization: catch
+    - role: handler
       kind: compound
-    - role: else     # entered if no exception was raised. Python only.
+      identification:
+        origin: previous
+        property_path: 'body'
+    - role: else  # Python: выполняется, если в try не было исключения
       kind: compound
-    - role: finally
-      kind: compound
+      identification:
+        property: 'elseBranch'
   transitions:
     - from: BEGIN
       to: try
     - from: try
-      to: catch                     # в блок catch, если
+      to: else
+      to_when_absent: END
       constraints:
-        interruption_mode: exception  # были исключения
+        interruption_mode: none
+    - from: try
+      to: first_catch
+      to_when_absent: END
+      constraints:
+        interruption_mode: exception
+    - from: catch
+      to: handler
+      constraints:
+        interruption_mode: exception
+        interruption_type_match: strict
       effects:
         - interruption_stop: exception
-    - from: try
-      to: else                 # в блок else, если
-      constraints:
-        interruption_mode: no_interruption
     - from: catch
-      to: finally
+      to: next_catch
+      to_when_absent: END
       constraints:
-        interruption_mode: any  # В любом случае
+        interruption_mode: exception
+        interruption_type_match: different
+    - from: handler
+      to: END
     - from: else
-      to: finally
-      constraints:
-        interruption_mode: any  # В любом случае
-    - from: finally
       to: END
-      # polyfill interruption exits...
-    - from: try
-      to: END
-      constraints:
-        interruption_mode: return
-    - from: try
-      to: END
-      constraints:
-        interruption_mode: break
-    - from: try
-      to: END
-      constraints:
-        interruption_mode: continue
 
 
 # --------------------------------
@@ -938,23 +975,9 @@ inline_compound_atom_structure:
             instanceof: ['function_call', 'method_call']
       - type:
           instanceof: *inline_atom_ast_nodes
-        contains_any:
-          key: "type"
-          value_in: [
-            'function_call',
-            'method_call', 'pointer_method_call' # могут быть другие вложенные конструкты
-          ]
-  actions:
-    - role: content
-      kind: optional
-      opaque: false  # технический шаг к вложенным вызовам; шагом студента является сам оператор/условие
-  transitions:
-    - from: BEGIN
-      to: content
-      to_when_absent: END
-    - from: content
-      to: content
-      to_when_absent: END
+        contains_any: *nested_calls
+  actions: *nested_actions
+  transitions: *nested_transitions
 
 # Оператор - вызов пользовательской функции (`g(1)`): сам оператор не шаг студента.
 # Конструкт раскрывается после действия оператора с прозрачным BEGIN, поэтому

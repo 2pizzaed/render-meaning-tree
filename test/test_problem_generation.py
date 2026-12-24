@@ -18,7 +18,12 @@ from src.generator.problems import (
     LearningProblem,
     ProblemGenerationConfig,
 )
-from src.generator.utilities import code_snippet_to_problems, code_snippet_to_registry
+from src.generator.utilities import (
+    code_snippet_to_problem_pipeline,
+    code_snippet_to_problems,
+    code_snippet_to_registry,
+    problem_statement_registry,
+)
 from src.helpers.tpg.reasoning import solve_graph_full_reasoning
 from src.model.rules import StructureType
 from src.model.situation import SemanticValue
@@ -90,6 +95,11 @@ def _checked(
             "условие в рекурсивной функции fact требует <! … >",
             id="recursion",
         ),
+        ("raise", "не удалось определить тип"),
+        ("raise unknown()", "не удалось определить тип"),
+        ("try:\n    x = 1\nexcept:\n    x = 2", "один тип исключения"),
+        ("try:\n    x = 1\nexcept (KeyError, ValueError):\n    x = 2", "один тип исключения"),
+        ("try:\n    x = 1\nfinally:\n    x = 2", "finally"),
     ],
 )
 def test_check_fragment_rejects_fragment_with_reason(code: str, reason: str):
@@ -98,6 +108,24 @@ def test_check_fragment_rejects_fragment_with_reason(code: str, reason: str):
     assert pipeline.is_terminated
     assert pipeline.termination_reason is not None
     assert reason in pipeline.termination_reason
+
+
+def test_throw_values_repeat_in_problem_statement() -> None:
+    pipeline = code_snippet_to_problem_pipeline(
+        "for i in range(2):  # <! TTF >\n"
+        "    try:\n"
+        "        raise ValueError()\n"
+        "    except ValueError:\n"
+        "        x = i\n"
+        "y = x"
+    )
+    [problem] = pipeline.results()
+    statement = problem_statement_registry(pipeline.registry, problem)
+    actions = [a for a in statement.all_actions() if a.values and a.values[0].type]
+    assert {a.rule.role for a in actions} == {"first", "first_catch"}
+    for action in actions:
+        assert len(action.values) == 2
+        assert all(v.type is statement.types["ValueError"] for v in action.values)
 
 
 _JAVA_OVERRIDE = (

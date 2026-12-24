@@ -2112,6 +2112,34 @@ def test_interruption_type_match_in_both_graphs(
     assert registry.trace_state.interruption_mode is InterruptionType.NONE
 
 
+def test_throw_selects_only_matching_handler(tmp_path: Path) -> None:
+    registry = _build_registry(
+        """
+        try:
+            raise ValueError()
+            x = 0
+        except KeyError:
+            x = 1
+        except ValueError:
+            x = 2
+        y = x
+        """,
+        language="python",
+    )
+    _solve_find_correct_once(tmp_path, registry)
+    assert registry.trace_state.interruption_mode is InterruptionType.EXCEPTION
+    for line, role in [(3, "next"), (5, "first"), (8, "next")]:
+        registry.variables["A"] = _role_action(registry, line, role)
+        result = _run_check(tmp_path, registry)
+        assert not result.exceptions and result.result is False, _trace_tail(result)
+    registry.variables["A"] = _role_action(registry, 7, "first")
+    result = _run_check(tmp_path, registry)
+    assert not result.exceptions and result.result is True, _trace_tail(result)
+    _restore_check_trace(registry, result)
+    assert registry.trace_state.interruption_mode is InterruptionType.NONE
+    assert registry.trace_state.interruption_semantic is None
+
+
 @pytest.mark.parametrize("exit_kind", ["normal", "forced", "explicit", "stop", "stop_on_exit"])
 @pytest.mark.parametrize("check", [False, True])
 def test_implicit_end_action_precedes_end(tmp_path: Path, exit_kind: str, check: bool) -> None:

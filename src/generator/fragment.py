@@ -28,6 +28,13 @@ def fragment_rejections(
     code = registry.code
     reasons = registry.rejection_reasons.copy()
     for node in code.nodes_cache.values():
+        if node["type"] == "exception_catch_statement":
+            if node.get("finallyBranch") or node.get("resources"):
+                reasons.append(f"{_at(code, node['id'])}finally и try с ресурсами не поддерживаются")
+        elif node["type"] == "catch_clause" and node["id"] not in registry.types_by_ast_id:
+            reasons.append(f"{_at(code, node['id'])}обработчик должен указывать один тип исключения")
+        elif node["type"] == "raise_exception_statement" and node["id"] not in registry.types_by_ast_id:
+            reasons.append(f"{_at(code, node['id'])}не удалось определить тип выбрасываемого исключения")
         if node["type"] == "declaration_argument" and (
             node.get("is_list_unpacking") or node.get("is_dict_unpacking")
         ):

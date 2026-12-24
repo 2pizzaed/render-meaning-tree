@@ -11,7 +11,12 @@ from src.generator.helpers import (
 from src.generator.registry import SituationRegistry
 from src.generator.utilities import code_snippet_to_registry
 from src.helpers.files import open_file_and_wait, resolve_project_root
-from src.helpers.tpg import restore_trace_from_loqi, solve_pipeline_reasoning
+from src.helpers.tpg import (
+    restore_trace_from_loqi,
+    solve_graph_full_reasoning,
+    solve_pipeline_reasoning,
+)
+from src.helpers.tpg.loqi_values import parse_objects
 from src.model.rules import InterruptionType
 from src.model.situation import Action, SemanticValue, TraceAct
 from src.tpg_domain import ReasoningResult
@@ -35,6 +40,55 @@ SequenceCase = tuple[
 
 # TODO: данные тестов пока не валидны!
 SEQUENCE_CASES: list[tuple[object, ...]] = [
+    (
+        "python",
+        """
+        try:
+            raise ValueError()
+            x = 0
+        except KeyError:
+            x = 1
+        except ValueError:
+            x = 2
+        else:
+            x = 3
+        y = x
+        """,
+        None,
+        [(2, 1), (7, 1), (10, 0)],
+        "python_throw_second_catch.loqi",
+    ),
+    (
+        "python",
+        """
+        try:
+            x = 1
+        except ValueError:
+            x = 2
+        else:
+            x = 3
+        y = x
+        """,
+        None,
+        [(2, 1), (6, 1), (7, 0)],
+        "python_try_else.loqi",
+    ),
+    (
+        "python",
+        """
+        try:
+            try:
+                raise KeyError()
+            except ValueError:
+                x = 0
+        except KeyError:
+            x = 1
+        y = x
+        """,
+        None,
+        [(3, 1), (7, 1), (8, 0)],
+        "python_throw_outer_catch.loqi",
+    ),
     (
         "python",
         """
@@ -1570,6 +1624,141 @@ def test_solve_tree_sequences(
         loqi_filename=loqi_filename,
         value_patches=value_patches,
     )
+
+
+@pytest.mark.parametrize(
+    ("language", "code", "types"),
+    [
+        ("c++", "try { throw 1; } catch (int e) { int x = 1; }", ["int", "int"]),
+        (
+            "java",
+            "try { throw new RuntimeException(); } catch (RuntimeException e) { int x = 1; }",
+            ["RuntimeException", "RuntimeException"],
+        ),
+        (
+            "python",
+            """
+            class Parent(Exception):
+                pass
+            class Child(Parent):
+                pass
+            try:
+                raise Child()
+            except Parent:
+                x = 1
+            except Child:
+                x = 2
+            """,
+            ["Child", "Parent", "Child"],
+        ),
+        (
+            "python",
+            """
+            try:
+                try:
+                    raise ValueError()
+                except ValueError:
+                    raise KeyError()
+                except KeyError:
+                    x = 0
+            except KeyError:
+                x = 1
+            """,
+            ["ValueError", "ValueError", "KeyError", "KeyError"],
+        ),
+    ],
+)
+def test_throw_exact_types(tmp_path: Path, language: str, code: str, types: list[str]) -> None:
+    registry = _build_registry(code, language=language)
+    solve_graph_full_reasoning(tmp_path, registry, model_dir="domain")
+    assert [act.value.type.name for act in registry.trace_acts if act.value and act.value.type] == types
+    handlers = [act.action for act in registry.trace_acts if act.action.rule.role == "handler"]
+    outer = registry.trace_acts[0].action.parent.action_by_role("first")[0].expands_to()
+    assert outer is not None and handlers[-1] is outer.action_by_role("handler")[-1]
+    assert registry.trace_state.interruption_mode is InterruptionType.NONE
+
+
+@pytest.mark.parametrize("exit_statement", ["break", "continue", "return 1"])
+def test_try_skips_handlers_and_else_on_early_exit(tmp_path: Path, exit_statement: str) -> None:
+    registry = _build_registry(
+        f"""
+        def f():
+            while flag:
+                try:
+                    {exit_statement}
+                except ValueError:
+                    x = 1
+                else:
+                    x = 2
+            return 0
+        f()
+        """,
+        language="python",
+    )
+    solve_graph_full_reasoning(tmp_path, registry, model_dir="domain")
+    roles = [act.action.rule.role for act in registry.trace_acts]
+    assert roles.count("try") == (2 if exit_statement == "continue" else 1)
+    assert not {"first_catch", "handler", "else"}.intersection(roles)
+    assert registry.trace_state.interruption_mode is InterruptionType.NONE
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "raise ValueError\nx = 0",
+        "try:\n    raise ValueError()\nexcept KeyError:\n    x = 1\nx = 0",
+    ],
+)
+def test_uncaught_throw_stops_program(tmp_path: Path, code: str) -> None:
+    registry = _build_registry(code, language="python")
+    output = solve_graph_full_reasoning(tmp_path, registry, model_dir="domain")
+    assert "everything_evaluated" in str(output.result.trace)
+    assert registry.variables["P"] is registry.trace_acts[-1]
+    assert not any(act.action.rule.role in {"handler", "next"} for act in registry.trace_acts)
+    assert registry.trace_state.interruption_mode is InterruptionType.EXCEPTION
+
+
+def test_throw_after_nested_call(tmp_path: Path) -> None:
+    registry = _build_registry(
+        """
+        def make() -> ValueError:
+            return ValueError()
+        try:
+            raise make()
+        except ValueError:
+            x = 1
+        """,
+        language="python",
+    )
+    solve_graph_full_reasoning(tmp_path, registry, model_dir="domain")
+    roles = [act.action.rule.role for act in registry.trace_acts]
+    assert roles.index("func") < roles.index("first_catch") < roles.index("handler")
+    assert registry.trace_state.interruption_mode is InterruptionType.NONE
+
+
+def test_throw_unwinds_call_frame(tmp_path: Path) -> None:
+    registry = _build_registry(
+        """
+        def fail():
+            raise ValueError()
+        try:
+            fail()
+        except ValueError:
+            x = 1
+        y = x
+        """,
+        language="python",
+    )
+    output = solve_graph_full_reasoning(tmp_path, registry, model_dir="domain")
+    assert output.exported_loqi
+    objects = parse_objects(output.exported_loqi)
+    [handler] = [act.action for act in registry.trace_acts if act.action.rule.role == "handler"]
+    [handler_act] = [
+        obj for obj in objects.values()
+        if obj.relationships.get("hasAction") == [output.serializer.object_name(handler)]
+    ]
+    assert handler_act.relationships["inFrame"] == ["act_root"]
+    assert registry.trace_state.interruption_mode is InterruptionType.NONE
 
 
 def test_line_actions_excludes_transparent_by_default() -> None:

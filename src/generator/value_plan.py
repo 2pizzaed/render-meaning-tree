@@ -19,7 +19,7 @@ from typing import Literal
 from src.generator.helpers.call_graph import CallSite, call_graph, recursive_functions
 from src.generator.helpers.trace_features import is_function_construct
 from src.generator.registry import SituationRegistry
-from src.model.rules import StructureType
+from src.model.rules import InterruptionType, StructureType
 from src.model.situation import Action, Construct, SemanticValue
 from src.types import Node
 
@@ -288,26 +288,30 @@ def entry_counts(
     return _ExecutionAnalysis(registry, points).entry_counts(outcomes)
 
 
-def is_receiver(action: Action) -> bool:
+def uses_type_values(action: Action) -> bool:
     return (
-        action.rule.role == "receiver"
-        and action.parent.rule.kind.structure is StructureType.CALL
+        action.rule.kind.typed
+        or (action.effects is not None and action.effects.interruption_start is InterruptionType.EXCEPTION)
+        or (action.rule.role == "receiver" and action.parent.rule.kind.structure is StructureType.CALL)
     )
 
 
-def receiver_values(
+def type_values(
     registry: SituationRegistry, action: Action, entries: int | None
 ) -> list[SemanticValue]:
-    """Значения получателя на все выполнения вызова: класс объекта, если он виден по коду.
+    """Тип получателя, выбрасываемого исключения или обработчика на каждое выполнение.
 
     При неизвестном числе выполнений значение одно, остальные догружает хук перед
     вызовом рассуждателя (как у условий).
     """
-    signature = registry.call_signatures.get(action.parent.ast_id)
-    object_class = signature.object_class if signature is not None else None
-    if object_class is None:
+    if action.rule.role == "receiver":
+        signature = registry.call_signatures.get(action.parent.ast_id)
+        type_ = signature.object_class if signature is not None else None
+    else:
+        type_ = registry.types_by_ast_id.get(action.ast_id) if action.ast_id is not None else None
+    if type_ is None:
         return []
-    return [SemanticValue(None, type=object_class) for _ in range(entries or 1)]
+    return [SemanticValue(None, type=type_) for _ in range(entries or 1)]
 
 
 class _ExecutionAnalysis:

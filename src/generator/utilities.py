@@ -17,7 +17,7 @@ from src.generator.problems import (
 )
 from src.generator.question_html import render_question_html
 from src.generator.registry import SituationRegistry
-from src.generator.value_plan import action_key, is_receiver
+from src.generator.value_plan import action_key, uses_type_values
 from src.helpers.tpg.reasoning import find_graph_next_correct_action
 from src.model.situation import SemanticValue
 from src.types import SupportedProgrammingLanguage
@@ -103,8 +103,8 @@ def problem_statement_registry(
     """
     statement = base.clone()
     for action in statement.all_actions():
-        if is_receiver(action):
-            # Длина цепочки получателя зависит от числа выполнений вызова в задаче.
+        if uses_type_values(action):
+            # Длина цепочки зависит от числа выполнений действия в задаче.
             construct_ast_id, ast_id, role = action_key(action)
             source = problem.registry.require_action(
                 ast_id=ast_id, role=role, construct_ast_id=construct_ast_id

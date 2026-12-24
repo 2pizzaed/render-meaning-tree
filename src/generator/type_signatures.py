@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 from dataclasses import replace
 from graphlib import CycleError, TopologicalSorter
 from itertools import combinations, pairwise
@@ -229,7 +230,18 @@ class _TypeSignatureBuilder:
         for declaration in self.declarations.values():
             self._type(_node(declaration.get("type_node")))
         for node in self.nodes:
-            self._type(node)
+            if node["type"] == "raise_exception_statement":
+                exception_type = self._exception_type(_node(node.get("exception")))
+            elif node["type"] == "catch_clause":
+                types = node.get("exception_types")
+                if not isinstance(types, list) or len(types) != 1:
+                    continue
+                exception_type = self._type(_node(types[0]))
+            else:
+                self._type(node)
+                continue
+            if exception_type is not None:
+                self.registry.types_by_ast_id[node["id"]] = exception_type
         # Цепочка предков пользовательского класса может продолжаться в языковом теге.
         builtins = self.conversions.builtin_types | {
             t.domain_id: t for t in self.registry.types.values() if t.domain_id is not None
@@ -610,6 +622,21 @@ class _TypeSignatureBuilder:
                 # Отдельный ID для const B, чтобы не подменить B в кеше типов.
                 owner_node = {**owner_node, "id": declaration["id"], "is_const": True}
             self.this_targets[definition["id"]] = owner_node
+
+    def _exception_type(self, node: Node | None) -> Type | None:
+        """MT может представить встроенное исключение Python как вызов без объявления."""
+        inferred = self._expression_type(node)
+        if inferred is not None or node is None or self.code.language != "python":
+            return inferred
+        if node["type"] == "function_call" and "resolved_declaration_id" not in node:
+            node = _node(node.get("function"))
+        if node is None or node["type"] != "identifier":
+            return None
+        name = _name(node)
+        builtin = vars(builtins).get(name)
+        if isinstance(builtin, type) and issubclass(builtin, BaseException):
+            return self._type({"type": "class_type", "id": node["id"], "name": name})
+        return None
 
     def _expression_type(self, node: Node | None) -> Type | None:
         """Найти тип аргумента по AST и объявлениям, не подменяя его типом параметра."""

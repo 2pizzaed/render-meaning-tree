@@ -304,6 +304,20 @@ class _TypeSignatureBuilder:
         procedure_names = {s.name for s in self.registry.call_signatures.values()}
         for construct in self.registry.constructs.values():
             node = construct.ast_node
+            if node["type"] in {"lifetime_constructor", "lifetime_destructor"}:
+                resolved = node.get("resolved_declaration_id")
+                assert resolved is not None
+                formal = self.registry.call_signatures[resolved]
+                self.registry.call_signatures[construct.ast_id] = CallSignature(
+                    ast_id=construct.ast_id,
+                    name=formal.name,
+                    dispatch=MethodDispatchKind.EXPLICIT,
+                    arguments=self._actual_arguments(node),
+                    declared_owner=formal.owner,
+                    call=construct,
+                    object_class=formal.owner,
+                )
+                continue
             if node["type"] not in CALL_NODE_TYPES:
                 continue
             callee = node.get("method_name") or node.get("function")
@@ -315,17 +329,7 @@ class _TypeSignatureBuilder:
             )
             if name not in procedure_names:
                 continue
-            arguments = [
-                CallArgument(
-                    arg["id"],
-                    self._expression_type(arg),
-                    False,
-                    value_category=self._value_category(arg),
-                )
-                for arg in _arguments(node)
-            ]
-            for previous, following in pairwise(arguments):
-                previous.next_argument = following
+            arguments = self._actual_arguments(node)
             static_type = self._type(self.code.declared_owner(node))
             object_class = self._type(_class_node(self.code.receiver_object_type(node)))
             receiver = self.code.call_receiver(node)
@@ -373,6 +377,16 @@ class _TypeSignatureBuilder:
                     type_.parents = unqualified.parents.copy()
             type_.implicitly_casts_to.extend(type_.with_ancestors()[1:])
         self.conversions.populate(self.registry.types.values())
+
+    def _actual_arguments(self, node: Node) -> list[CallArgument]:
+        """Собрать цепочку аргументов обычного или неявного вызова."""
+        arguments = [
+            CallArgument(arg["id"], self._expression_type(arg), False, value_category=self._value_category(arg))
+            for arg in _arguments(node)
+        ]
+        for previous, following in pairwise(arguments):
+            previous.next_argument = following
+        return arguments
 
     def _check_cpp_bases(self, owner: Type) -> None:
         """Проверить единственность базовых подобъектов и конечных переопределений."""
@@ -604,9 +618,12 @@ class _TypeSignatureBuilder:
             dispatch = MethodDispatchKind.VIRTUAL
         else:
             dispatch = MethodDispatchKind.NON_VIRTUAL
+        name = self.code.procedure_name(declaration) or ""
+        if declaration["type"] == "object_destructor_declaration":
+            name = "~" + name
         signature = CallSignature(
             ast_id=declaration["id"],
-            name=self.code.procedure_name(declaration) or "",
+            name=name,
             dispatch=dispatch,
             arguments=arguments,
             owner=owner,

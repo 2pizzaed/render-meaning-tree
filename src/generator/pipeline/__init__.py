@@ -20,6 +20,7 @@ from src.generator.fragment import (
     fragment_rejections,
 )
 from src.generator.lookup import lookup_next_inline_compound_call_node
+from src.generator.object_lifetime import add_lifetime_actions
 from src.generator.pipeline.classification import LearningProblemClassificationPipeline
 from src.generator.problems import (
     DEFAULT_SEED,
@@ -84,6 +85,7 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
         "load_rules",
         "generate_constructs",
         "fill_actions",
+        "add_lifetime_actions",
         "generate_types_and_signatures",
         "bind_value_annotations",
         "create_default_situation",
@@ -376,6 +378,8 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
         action_decl: ActionDeclaration,
         previous_path: JSONPath | None,
     ) -> tuple[Node | None, JSONPath | None]:
+        if action_decl.role in {"initialize", "cleanup"}:
+            return None, None
         if action_decl.role == "receiver":
             receiver = self.code.call_receiver(construct.ast_node)
             if receiver and receiver["type"] in {"self_reference", "super_class_reference"}:
@@ -427,6 +431,9 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
         for construct in self.registry.constructs.values():
             self._fill_construct_actions(construct)
         self._promote_procedural_entry_body_to_root()
+
+    def add_lifetime_actions(self) -> None:
+        add_lifetime_actions(self.registry)
 
     def generate_types_and_signatures(self) -> None:
         """Собрать пользовательские типы и сигнатуры объявлений из AST."""

@@ -510,11 +510,14 @@ def test_constructors_overloads_and_virtual_destructors() -> None:
         language="c++",
         mode="full",
     )
-    assert len(destructors.call_signatures) == 2
+    definitions = [s for s in destructors.call_signatures.values() if s.procedure_body]
+    assert {s.name for s in definitions} == {"~A", "~B"}
     assert all(
         s.dispatch is MethodDispatchKind.VIRTUAL
-        for s in destructors.call_signatures.values()
+        for s in definitions
     )
+    [base_call] = [s for s in destructors.call_signatures.values() if s.call]
+    assert base_call.name == "~A" and base_call.dispatch is MethodDispatchKind.EXPLICIT
 
 
 def test_each_call_has_its_own_actual_signature(tmp_path: Path) -> None:

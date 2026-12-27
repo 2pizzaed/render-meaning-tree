@@ -24,13 +24,30 @@
 - `__init__.py` — `LearningProblemGeneratorPipeline`, стадии:
 
   ```
-  load_rules → generate_constructs → fill_actions → generate_types_and_signatures
+  load_rules → generate_constructs → fill_actions → add_lifetime_actions
+    → generate_types_and_signatures
     → bind_value_annotations
     → create_default_situation → assign_default_values
     → check_fragment → plan_values → generate_values (fork ×V) → select_problems
   ```
 
 - `classification.py` — ветка `LearningProblemClassificationPipeline`, по одной на вариант значений: `assign_values` → `solve_correct_trace` → `trim_values` → `classify`; `collect()` возвращает `LearningProblem`.
+
+Стадия `add_lifetime_actions` (`src/generator/object_lifetime.py`) читает
+`source_map.object_lifetimes` показанного фрагмента. Вызов получает кнопки входа
+и возврата только при наличии тела в коде. Пустое тело `{}` подходит.
+Если определения нет, генератор пропускает вызов и сохраняет порядок доступных
+вызовов баз и полей из отчёта MeaningTree. Для нескольких переходов на одном
+узле генератор выделяет отдельные ID в `CodeManager.lifetime_nodes`.
+`source_node_id` связывает каждый переход с токенами исходного фрагмента.
+
+Для локальных объектов C++ генератор берёт из `scope_destructors` порядок выхода
+из каждой области. После объявления объекта оставшаяся часть блока образует
+вложенную область с завершающим действием. При раннем выходе выполняются только
+деструкторы уже созданных объектов. Объект из заголовка `for` живёт до выхода
+из цикла. Инициализаторы выполняются перед телом конструктора, деструкторы
+полей и баз — после тела деструктора. При исключении из конструктора для
+завершённых инициализаций используется `constructor_cleanup`.
 
 Стадия `generate_types_and_signatures` (`src/generator/type_signatures.py`) читает
 AST MeaningTree и заполняет `registry.types` (по полному имени типа),

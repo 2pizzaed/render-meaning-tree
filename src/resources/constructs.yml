@@ -37,6 +37,7 @@ global_statements_structure:
   transitions:
     - from: BEGIN
       to: first
+      to_when_absent: END
     - from: item
       to: next       # переход к следующему элементу
       to_when_absent: END
@@ -442,6 +443,7 @@ do_while_structure:
 for_structure:
   kind: loop.compound
   ast_node: general_for_loop
+  implicit_end_action: cleanup
   metadata:
     locale_trace_name: "loop"
     locale_pronoun: "he"
@@ -476,6 +478,12 @@ for_structure:
       identification:
         property: "update"
       kind: inline.optional
+    - &cleanup_action
+      role: cleanup
+      kind: optional
+      opaque: false
+      effects:
+        - interruption_stack: pop
   transitions:
     - from: BEGIN
       to: init
@@ -499,6 +507,8 @@ for_structure:
         - interruption_stop: break
     - from: update
       to: cond
+    - from: cleanup
+      to: END
 
 # --------------------------------
 # Цикл for each (по контейнеру)
@@ -645,9 +655,64 @@ block_structure:
   transitions:
     - from: BEGIN
       to: first
+      to_when_absent: END
     - from: item
       to: next       # переход к следующему элементу
       to_when_absent: END
+
+# От успешного создания объекта до выхода из области видимости.
+lifetime_scope_structure:
+  kind: statement.compound
+  ast_node: __lifetime_scope__
+  implicit_end_action: cleanup
+  actions:
+    - role: item
+    - *cleanup_action
+  transitions:
+    - from: BEGIN
+      to: item
+      to_when_absent: END
+    - from: item
+      to: item
+      to_when_absent: END
+    - from: cleanup
+      to: END
+
+# Созданный подобъект уничтожается только при исключении из оставшейся инициализации.
+initialization_scope_structure:
+  kind: statement.compound
+  ast_node: __initialization_scope__
+  actions:
+    - role: content
+      opaque: false
+      generalization: part
+    - role: func_body
+      kind: compound
+      generalization: part
+    - role: rollback
+      opaque: false
+  transitions:
+    - from: BEGIN
+      to: content
+      to_when_absent: func_body
+    - from: content
+      to: content
+      to_when_absent: [func_body, END]
+    - from: func_body
+      to: END
+    - &failed_initialization
+      from: BEGIN
+      to: rollback
+      constraints:
+        interruption_mode: exception
+      effects:
+        - interruption_stack: push
+    - <<: *failed_initialization
+      from: part
+    - from: rollback
+      to: END
+      effects:
+        - interruption_stack: pop
 
 # --------------------------------
 # Определения процедур
@@ -692,19 +757,39 @@ constructor_def_structure:
     <<: *function_body
     locale_trace_name: constructor_body
   actions:
+    - role: initialize
+      kind: optional
+      opaque: false
     - <<: *body_action
       metadata: *constructor_body
+  transitions:
+    - from: BEGIN
+      to: initialize
+      to_when_absent: func_body
+    - from: initialize
+      to: func_body
+    - from: func_body
+      to: END
 
 destructor_def_structure:
   <<: *procedure_definition
   kind: destructor.compound
   ast_node: object_destructor_definition
+  implicit_end_action: cleanup
   metadata: &destructor_body
     <<: *function_body
     locale_trace_name: destructor_body
   actions:
     - <<: *body_action
       metadata: *destructor_body
+    - *cleanup_action
+  transitions:
+    - from: BEGIN
+      to: func_body
+    - from: func_body
+      to: END
+    - from: cleanup
+      to: END
 
 # --------------------------------
 # Вызов функции
@@ -1052,6 +1137,7 @@ noop_structure:
   ast_node: [
     'comment',
     'class_definition',
+    'structure_definition',
     'interface_definition',
     'import_module',
     'import_members_from_module',

@@ -59,6 +59,7 @@ def _manager(
     # These tests construct a deliberately partial manager without invoking its
     # source-map-dependent methods.
     manager._source_map = cast(SourceMap, {})
+    manager.lifetime_nodes = {}
     manager._tokens = tokens
     manager._code = ""
     manager._declarations = {"functions": [], "classes": [], "globals": []}

@@ -37,6 +37,7 @@ type MapField = Literal[
     "byte_positions",
     "render_scope_table",
     "origin_scope_table",
+    "object_lifetimes",
     "metrics",
     "project_root_path",
     "project_file_rel_path",
@@ -198,6 +199,37 @@ class ScopeTable(TypedDict):
     scopes: list[ScopeEntry]
 
 
+class LifetimeInvocation(TypedDict):
+    operation: Literal["CONSTRUCT", "DESTROY", "INITIALIZE_FIELD"]
+    object_path: list[AstId]
+    type_id: NotRequired[AstId]
+    source_node_id: NotRequired[AstId]
+    resolved_declaration_id: NotRequired[AstId]
+    arguments: list[AstId]
+    origin: Literal["USER_DEFINED", "COMPILER_GENERATED", "DEFAULTED", "DELETED", "UNRESOLVED"]
+    virtual_base: bool
+    nested: list["LifetimeInvocation"]
+
+
+class ObjectLifetime(TypedDict):
+    storage: Literal["AUTOMATIC", "STATIC", "DYNAMIC", "MANAGED"]
+    scope_node_id: NotRequired[AstId]
+    construction: LifetimeInvocation
+    destruction: NotRequired[LifetimeInvocation]
+    constructors: list[LifetimeInvocation]
+    destructors: list[LifetimeInvocation]
+
+
+class ObjectLifetimeReport(TypedDict):
+    objects: dict[AstId, ObjectLifetime]
+    constructor_initializers: dict[AstId, list[LifetimeInvocation]]
+    constructor_cleanup: dict[AstId, list[LifetimeInvocation]]
+    destructor_finalizers: dict[AstId, list[LifetimeInvocation]]
+    scope_destructors: dict[AstId, list[AstId]]
+    explicit_constructors: dict[AstId, LifetimeInvocation]
+    explicit_destructors: dict[AstId, LifetimeInvocation]
+
+
 class SourceMap(TypedDict):
     type: Literal["source_map"]
     origin: MeaningTree | Node
@@ -206,6 +238,7 @@ class SourceMap(TypedDict):
     byte_positions: dict[str, BytePosition]
     render_scope_table: ScopeTable
     origin_scope_table: NotRequired[ScopeTable]
+    object_lifetimes: NotRequired[ObjectLifetimeReport]
     metrics: dict[str, int | float]
     project_root_path: NotRequired[str]
     project_file_rel_path: NotRequired[str]

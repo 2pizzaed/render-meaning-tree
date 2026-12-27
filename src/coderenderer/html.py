@@ -1,7 +1,7 @@
 import json
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from jinja2 import Environment, FileSystemLoader, TemplateNotFound
 
@@ -191,6 +191,37 @@ def serialize_ast_nodes(manager: CodeManager):
     return nodes_data
 
 
+def _insert_lifetime_buttons(manager: CodeManager, stream: list[RendererEntity]) -> list[RendererEntity]:
+    """Привязать отдельную пару кнопок каждого вызова к токенам исходного узла."""
+    starts: dict[int, list[Button]] = {}
+    ends: dict[int, list[Button]] = {}
+    for key, node in manager.lifetime_nodes.items():
+        if node["type"] not in {"lifetime_constructor", "lifetime_destructor"}:
+            continue
+        span = manager.token_index_range(key)
+        if span is None:
+            continue
+        attrs = {"node-id": key, "node-type": node["type"]}
+        label = str(node["label"])
+        starts.setdefault(span[0], []).append(
+            Button("step-into", "filled", {**attrs, "position": "before"}, tooltip=label)
+        )
+        ends.setdefault(span[1] - 1, []).append(
+            Button("step-out", "filled", {**attrs, "position": "after"}, tooltip=label)
+        )
+    result: list[RendererEntity] = []
+    for entity in stream:
+        if isinstance(entity, Token):
+            result.extend(starts.get(entity.index, ()))
+            result.append(entity)
+            result.extend(ends.get(entity.index, ()))
+        else:
+            result.append(entity)
+    for index, button in enumerate(e for e in result if isinstance(e, Button)):
+        button.attrs["action-id"] = index
+    return result
+
+
 def prepare_html_context(manager: CodeManager,
                          answer_objects: dict[str, str] | None = None,
                          *,
@@ -222,11 +253,17 @@ def prepare_html_context(manager: CodeManager,
     stream = [
         entity for entity in manager.last_processed or [] if not is_value_marker_token(entity)
     ]
+    if buttons and manager.lifetime_nodes:
+        stream = _insert_lifetime_buttons(manager, stream)
     spaced_stream = add_spacing_to_stream(stream)
     lines = group_stream_into_lines(spaced_stream)
 
     # Сериализация AST
     nodes_data = serialize_ast_nodes(manager)
+    for key, node in manager.lifetime_nodes.items():
+        anchor = cast(int, node["source_node_id"])
+        if anchor in nodes_data:
+            nodes_data[key] = {**nodes_data[anchor], "id": key, "type": node["type"], "parent_id": anchor}
 
     return {
         "code": manager.code,

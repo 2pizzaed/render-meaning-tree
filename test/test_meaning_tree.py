@@ -121,6 +121,9 @@ def test_parse_source_map_accepts_current_scope_table_format() -> None:
 
     assert parsed is not None
     assert parsed["render_scope_table"] == render_scope_table
+    assert "object_lifetimes" not in parsed
+    for invalid in (None, {}, {"objects": []}):
+        assert _parse_source_map(json.dumps({**source_map, "object_lifetimes": invalid})) is None
 
 
 def test_parse_source_map_rejects_legacy_scope_table_format() -> None:

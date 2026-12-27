@@ -34,6 +34,9 @@ def line_actions(
                 continue
             seen.add(action_identity)
             actions.append(action)
+    for key in registry.code.lifetime_nodes:
+        if registry.code.code_line_number_by_id(key) == line_number:
+            actions.extend(a for a in registry.get_actions_for(key) if include_transparent or a.is_opaque)
     return actions
 
 

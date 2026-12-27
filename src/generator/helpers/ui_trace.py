@@ -100,7 +100,10 @@ def _start_candidates(
     if position == "before":
         return _all_actions_matching(
             registry,
-            lambda action: action.parent.ast_id == parent_ast_id
+            lambda action: (
+                action.parent.ast_id == parent_ast_id
+                or action.parent.rule.name == "lifetime_scope_structure" and action.ast_id == node_id
+            )
             and not _expands_to_non_inline_construct(action),
         )
 

@@ -1,0 +1,252 @@
+"""Вызовы из отчёта MT. Исходное дерево и определения процедур остаются общими."""
+
+from collections.abc import Iterable
+from typing import cast
+
+from src.ast_managers import CodeManager, ast_type_name
+from src.generator.registry import SituationRegistry
+from src.model.rules import EffectDeclaration, InterruptionStackAction, StructureType
+from src.model.situation import Action, Construct
+from src.types import LifetimeInvocation, Node
+
+
+def _call_label(code: CodeManager, declaration: Node, step: LifetimeInvocation) -> str:
+    """Различить вызовы одного тела для базы и полей, в том числе на одной строке."""
+    destructor = step["operation"] == "DESTROY"
+    name = code.procedure_name(declaration) or ""
+    parts = []
+    for key in step["object_path"]:
+        node = code.get_node_by_id(key)
+        if not node:
+            continue
+        identifier = node.get("identifier")
+        if isinstance(identifier, dict) and identifier.get("name"):
+            parts.append(str(identifier["name"]))
+        elif node["type"] == "inheritance_specifier":
+            base = node.get("parent_type")
+            if isinstance(base, dict) and "id" in base and "type" in base:
+                parts.append(ast_type_name(cast(Node, base)))
+    args = ", ".join(code.code_piece(i) or "…" for i in step["arguments"])
+    return ".".join([*parts, f"{'~' if destructor else ''}{name}({args})"])
+
+
+def add_lifetime_actions(registry: SituationRegistry) -> None:
+    """Вставить вызовы после построения действий операторов и до сбора сигнатур."""
+    code = registry.code
+    report = code.object_lifetimes
+    if not report or not any(report.values()):
+        return
+    nodes = code.nodes_cache
+    code.lifetime_nodes.clear()
+    next_id = max(nodes, default=0) + 1
+    rules = {rule.name: rule for rule in registry.rules}
+
+    bodies = {
+        declaration_id: definition["id"]
+        for definition in nodes.values()
+        if definition["type"] in {"object_constructor_definition", "object_destructor_definition"}
+        and isinstance(decl := definition.get("declaration"), dict)
+        and isinstance(declaration_id := decl.get("id"), int)
+        and isinstance(body := definition.get("body"), dict)
+        and body.get("id") in nodes
+    }
+    can_throw = any(node["type"] == "raise_exception_statement" for node in nodes.values())
+    cleanup = report["constructor_cleanup"]
+    initializers = report["constructor_initializers"]
+    finalizers = report["destructor_finalizers"]
+    bases = {key for key, node in nodes.items() if node["type"] == "inheritance_specifier"}
+    # Вызов виртуальной базы принадлежит только самому производному классу.
+    base_bodies = {
+        bodies[resolved]
+        for index in (initializers, finalizers)
+        for steps in index.values()
+        for step in steps
+        if step["object_path"]
+        and step["object_path"][-1] in bases
+        and (resolved := step.get("resolved_declaration_id")) in bodies
+    }
+
+    def calls(steps: Iterable[LifetimeInvocation], owner: int | None = None) -> list[LifetimeInvocation]:
+        """Пропустить отсутствующее тело, сохранив вызовы подобъектов в порядке MT."""
+        result = []
+        for step in steps:
+            if step["virtual_base"] and owner in base_bodies:
+                continue
+            definition = bodies.get(step.get("resolved_declaration_id", -1))
+            if (
+                step["origin"] == "USER_DEFINED"
+                and step["operation"] != "INITIALIZE_FIELD"
+                and definition is not None
+            ):
+                path = step["object_path"]
+                complete = definition in base_bodies and path and path[-1] not in bases
+                if complete and step["operation"] == "CONSTRUCT":
+                    result.extend(calls(s for s in initializers.get(definition, []) if s["virtual_base"]))
+                result.append(step)
+                if complete and step["operation"] == "DESTROY":
+                    result.extend(calls(s for s in finalizers.get(definition, []) if s["virtual_base"]))
+            else:
+                result.extend(calls(step["nested"]))
+        return result
+
+    def construct(parent: Construct, rule: str, source: int, kind: str, label: str) -> Construct:
+        """Дать месту вызова собственный ID, сохранив привязку к исходному узлу."""
+        nonlocal next_id
+        key = next_id
+        next_id += 1
+        code.lifetime_nodes[key] = Node(id=key, type=kind, source_node_id=source, label=label)
+        result = Construct(parent, key, rules[rule], registry)
+        registry.add(result)
+        return result
+
+    def link(parent: Construct, role: str, child: Construct) -> None:
+        """Связать действие с конструктом и отложить прерывание на время очистки."""
+        rule = parent.rule.action_declaration_by_role(role)
+        assert rule is not None
+        action = Action(child.ast_id, [], rule, parent, registry)
+        if role == "cleanup":
+            action.effects = EffectDeclaration(interruption_stack=InterruptionStackAction.PUSH)
+        registry.add(action)
+
+    def move(action: Action, parent: Construct, role: str) -> None:
+        """Перенести действие вместе с раскрываемым конструктом в остаток области."""
+        rule = parent.rule.action_declaration_by_role(role)
+        assert rule is not None
+        if child := action.expands_to():
+            child.parent = parent
+        action.parent = parent
+        action.rule = rule
+
+    def append_call(parent: Construct, step: LifetimeInvocation, anchor: int) -> None:
+        """Дать вызову те же роли, что у обычной функции с телом."""
+        resolved = step.get("resolved_declaration_id")
+        assert resolved is not None
+        kind = "lifetime_destructor" if step["operation"] == "DESTROY" else "lifetime_constructor"
+        source = step.get("source_node_id", anchor)
+        if code.token_index_range(source) is None:
+            source = anchor
+        label = _call_label(code, nodes[resolved], step)
+        call = construct(parent, "func_call_structure", source, kind, label)
+        call.ast_node["resolved_declaration_id"] = resolved
+        call.ast_node["arguments"] = [nodes[arg] for arg in step["arguments"]]
+        link(parent, "content", call)
+        link(call, "func", call)
+
+    def phase(parent: Construct, role: str, steps: list[LifetimeInvocation], anchor: int) -> None:
+        """Обернуть последовательность вызовов, чтобы PUSH предшествовал первому вызову."""
+        existing = parent.action_by_role(role)
+        if existing:
+            group = existing[0].expands_to()
+            assert group is not None
+        else:
+            group = construct(parent, "call_statement_structure", anchor, "lifetime_calls", role)
+            link(parent, role, group)
+        for step in steps:
+            append_call(group, step, anchor)
+
+    def initialize(parent: Construct, steps: list[LifetimeInvocation], anchor: int, owner: int) -> None:
+        """После каждого успешного вызова защитить оставшуюся инициализацию и тело."""
+        body = next(iter(parent.action_by_role("func_body")), None)
+        rollback = (
+            {tuple(step["object_path"]): step for step in calls(cleanup.get(owner, []))} if can_throw else {}
+        )
+        group = parent
+        if body:
+            group = construct(parent, "call_statement_structure", anchor, "lifetime_calls", "initialize")
+            link(parent, "initialize", group)
+        for index, step in enumerate(steps):
+            append_call(group, step, anchor)
+            path = step["object_path"] if body else step["object_path"][1:]
+            destroy = rollback.get(tuple(path))
+            if destroy is None or (not body and index == len(steps) - 1):
+                continue
+            container = parent if body and group.rule.name == "call_statement_structure" else group
+            guard = construct(container, "initialization_scope_structure", anchor, "lifetime_scope", "scope")
+            link(container, "func_body" if container is parent and body else "content", guard)
+            phase(guard, "rollback", [destroy], anchor)
+            group = guard
+        if body and group.rule.name == "initialization_scope_structure":
+            move(body, group, "func_body")
+
+    initializer_sources = set()
+    for owner, before in initializers.items():
+        parent = registry.get_construct_for(owner)
+        steps = calls(before, owner)
+        if parent and steps:
+            initializer_sources.update(s.get("source_node_id") for s in steps if "source_node_id" in s)
+            initialize(parent, steps, owner, owner)
+    for owner, after in finalizers.items():
+        parent = registry.get_construct_for(owner)
+        if parent and (steps := calls(after, owner)):
+            phase(parent, "cleanup", steps, owner)
+
+    def statement(source: int) -> Action | None:
+        """Найти действие с исходным оператором или выражением, содержащим вызов."""
+        path = code.ast.get_path(source)
+        while path:
+            for action in registry.get_actions_for(path.id):
+                if action.rule.role not in {"BEGIN", "END", "content", "func", "receiver"}:
+                    return action
+            path = path.parent
+        return None
+
+    sites = {
+        key: obj["constructors"]
+        for key, obj in report["objects"].items()
+        if obj["storage"] != "STATIC" and obj["construction"].get("source_node_id") not in initializer_sources
+    }
+    for explicit in (report["explicit_constructors"], report["explicit_destructors"]):
+        for key, step in explicit.items():
+            sites[key] = [step]
+    for key in nodes:
+        if key not in sites or not (steps := calls(sites[key])):
+            continue
+        action = statement(key)
+        if not action or action.ast_id is None:
+            continue
+        group = action.expands_to()
+        if group is None:
+            group = Construct(action.parent, action.ast_id, rules["inline_compound_atom_structure"], registry)
+            registry.add(group)
+        obj = report["objects"].get(key)
+        owner = obj["construction"].get("type_id", -1) if obj else -1
+        earlier = group.action_by_role("content")
+        initialize(group, steps, key, owner)
+        # В new A().f() конструктор идёт после своих аргументов, но перед f().
+        path = code.ast.get_path(key)
+        if earlier and path:
+            for index, previous in enumerate(earlier):
+                if previous.ast_id is not None and path.has_parent(previous.ast_id):
+                    chain = group.action_by_role("content")
+                    ordered = earlier[:index] + chain[len(earlier) :] + earlier[index:]
+                    orders = [a.registration_order for a in chain]
+                    for item, order in zip(ordered, orders, strict=True):
+                        item.registration_order = order
+                    break
+
+    # Вход в остаток блока возможен только после успешного объявления.
+    # Начинаем с последнего объекта: его область станет вложенной в предыдущую.
+    for scope_id, object_ids in report["scope_destructors"].items():
+        block = registry.get_construct_for(scope_id)
+        if not block:
+            continue
+        for key in object_ids:
+            steps = calls(report["objects"][key]["destructors"])
+            if not steps:
+                continue
+            start = statement(key)
+            if start is None or start.parent is not block:
+                continue
+            if block.rule.kind.structure is StructureType.LOOP:
+                phase(block, "cleanup", steps, key)
+                continue
+            tail = [
+                a
+                for a in block.actions
+                if a.registration_order > start.registration_order and a.rule.role not in {"BEGIN", "END"}
+            ]
+            scope = construct(block, "lifetime_scope_structure", key, "lifetime_scope", "scope")
+            link(block, "next", scope)
+            for action in tail:
+                move(action, scope, "item")
+            phase(scope, "cleanup", steps, key)

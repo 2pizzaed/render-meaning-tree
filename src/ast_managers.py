@@ -13,6 +13,7 @@ from src.types import (
     JSON,
     MeaningTree,
     Node,
+    ObjectLifetimeReport,
     ScopeTable,
     ScopeVariable,
     SourceMap,
@@ -479,6 +480,8 @@ class CodeManager:
     def __init__(self, ast: ASTNodeManager, source_map: SourceMap, tokens: TokenList):
         self._ast = ast
         self._source_map = source_map
+        # Несколько вызовов времени жизни могут относиться к одному узлу исходного кода.
+        self.lifetime_nodes: dict[int, Node] = {}
         self._tokens: list[Token] = self._remap(tokens)  # type: ignore
         self._code: str = self._source_map.get("source_code", "")  # type: ignore
         self._metrics: dict[str, Any] = cast(
@@ -495,6 +498,11 @@ class CodeManager:
     @property
     def language(self) -> SupportedProgrammingLanguage:
         return cast(SupportedProgrammingLanguage, self.source_map.get("language", ""))
+
+    @property
+    def object_lifetimes(self) -> ObjectLifetimeReport | None:
+        """Отчёт по ID исходного дерева или None для версий MT без анализа."""
+        return self.source_map.get("object_lifetimes")
 
     @property
     def user_defined_function_names(self) -> dict[str, int]:
@@ -1093,6 +1101,8 @@ class CodeManager:
         return self._tokens.index(token)
 
     def code_piece(self, ast_node_id: int) -> str | None:
+        if node := self.lifetime_nodes.get(ast_node_id):
+            return str(node["label"])
         byte_range: tuple[int, int] = self._source_map.get("byte_positions", {}).get(  # type: ignore
             str(ast_node_id)
         )
@@ -1200,12 +1210,14 @@ class CodeManager:
             nid = int(node_id)
         except (TypeError, ValueError):
             return None
-        return self._ast.get(nid)
+        return self.lifetime_nodes.get(nid) or self._ast.get(nid)
 
     def token_index_range(
         self, ast_node: int | NodePathElement
     ) -> tuple[int, int] | None:
         ast_node_id = ast_node.id if isinstance(ast_node, NodePathElement) else ast_node
+        if node := self.lifetime_nodes.get(ast_node_id):
+            ast_node_id = cast(int, node["source_node_id"])
         min_i, max_i = self.token_count, 0
         for i, token in enumerate(self):
             if not token.ast_node:

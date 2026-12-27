@@ -10,6 +10,7 @@ from src.env import MEANING_TREE_CLI_DEBUG_ENV_VAR, env_flag
 from src.types import (
     JSON,
     MeaningTree,
+    ObjectLifetimeReport,
     SourceMap,
     SupportedProgrammingLanguage,
     TokenList,
@@ -453,4 +454,13 @@ def _parse_source_map(json_data: str) -> SourceMap | None:
     origin_scope_table = parsed.get("origin_scope_table")
     if origin_scope_table is not None and not isinstance(origin_scope_table, dict):
         return None
+    if "object_lifetimes" in parsed:
+        report = parsed["object_lifetimes"]
+        if not isinstance(report, dict):
+            return None
+        for field in ObjectLifetimeReport.__required_keys__:
+            entries = report.get(field)
+            if not isinstance(entries, dict) or not all(key.isdecimal() for key in entries):
+                return None
+            cast(dict[str, object], report)[field] = {int(key): value for key, value in entries.items()}
     return cast(SourceMap, parsed)

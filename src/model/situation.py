@@ -323,9 +323,17 @@ class TraceAct:
 
 
 @dataclass(slots=True)
+class SuspendedInterruption:
+    interruption_mode: InterruptionType
+    interruption_semantic: SemanticValue | None = None
+    below: SuspendedInterruption | None = None
+
+
+@dataclass(slots=True)
 class TraceState:
     interruption_mode: InterruptionType
     interruption_semantic: SemanticValue | None = None
+    suspended: SuspendedInterruption | None = None
 
 
 @dataclass(frozen=True, slots=True)

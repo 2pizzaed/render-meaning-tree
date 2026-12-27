@@ -871,6 +871,7 @@ throw_compound_action:
 try_structure:
   kind: try_catch.compound
   ast_node: exception_catch_statement
+  implicit_end_action: finally
   metadata:
     locale_trace_name: 'try'
     locale_pronoun: 'he'
@@ -909,6 +910,12 @@ try_structure:
       kind: compound
       identification:
         property: 'elseBranch'
+    - role: finally
+      kind: compound
+      identification:
+        property: 'finallyBranch'
+      effects:
+        - interruption_stack: pop
   transitions:
     - from: BEGIN
       to: try
@@ -938,6 +945,8 @@ try_structure:
     - from: handler
       to: END
     - from: else
+      to: END
+    - from: finally
       to: END
 
 

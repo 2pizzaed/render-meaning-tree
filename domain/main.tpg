@@ -6,7 +6,34 @@
 // Общие с графом поиска следующего действия лямбды привязаны к своему объявлению tpg.
 
 // Изменить состояние прерывания по эффекту действия или перехода.
-lambda applyInterruptionMode(E: Effect, S: TraceState, source: TraceAct) =
+// Аргументы лямбды подставляются как выражения. Фиксируем вершину до замены связи.
+lambda changeInterruptionStack(E: Effect, S: TraceState) = {
+    forAny SuspendedInterruption top [S=>hasSuspended($top)] { {
+        S -=> hasSuspended($top);
+        if (E.interruption_stack == InterruptionStackAction:push) {
+            S +=> hasSuspended(+obj : SuspendedInterruption ({ below($top); }))
+        } else {
+            if ($top=>below()) S +=> hasSuspended($top->below);
+            if (S.interruption_mode == InterruptionType:none) {
+                S.interruption_mode = $top.interruption_mode;
+                if ($top=>hasInterruptionSemantic()) S +=> hasInterruptionSemantic($top->hasInterruptionSemantic)
+            }
+        };
+        true
+    } };
+    // Сохраняем и none, иначе вложенный обычный выход снимет чужое прерывание.
+    if (E.interruption_stack == InterruptionStackAction:push) {
+        if (not S=>hasSuspended()) S +=> hasSuspended(+obj : SuspendedInterruption ());
+        S->hasSuspended.interruption_mode = S.interruption_mode;
+        if (S=>hasInterruptionSemantic()) {
+            S->hasSuspended +=> hasInterruptionSemantic(S->hasInterruptionSemantic);
+            S -=> hasInterruptionSemantic(S->hasInterruptionSemantic)
+        };
+        S.interruption_mode = InterruptionType:none
+    }
+};
+
+lambda applyInterruptionMode(E: Effect, S: TraceState, source: TraceAct) = {
     if (E.interruption_start != InterruptionType:none or (
         E.interruption_stop != InterruptionType:none and
         (E.interruption_stop == InterruptionType:any or S.interruption_mode == E.interruption_stop)
@@ -16,6 +43,8 @@ lambda applyInterruptionMode(E: Effect, S: TraceState, source: TraceAct) =
             S +=> hasInterruptionSemantic(source->hasValue);
         S.interruption_mode = E.interruption_start
     };
+    if (E.interruption_stack != InterruptionStackAction:none) changeInterruptionStack(E, S)
+};
 
 // Ближайшее неиспользованное значение времени выполнения действия.
 lambda findUnusedValue(A: ConcreteAction) = findExtreme unused [
@@ -433,16 +462,21 @@ lambda isInterruptionExit(t: TraceAct) =
         )
     );
 
-// Действие последнего акта трассы, начавшего прерывание.
-lambda lastInterrupterAction() = find ConcreteAction ia {
-    startsInterruption($ia) and
-    forAny TraceAct t {
-        $t->hasAction == $ia and
-        not forAny TraceAct later {
-            $later=>afterOf($t) and startsInterruption($later->hasAction)
+// При обычном выходе восстанавливается причина, действовавшая до входа в завершающую роль.
+lambda lastInterrupterAction() = (findExtreme last [not $last=>beforeOf($t)] among TraceAct t {
+    startsInterruption($t->hasAction) and not forAny TraceAct exit {
+        $exit=>hasTransition() and $exit->hasTransition=>hasEffects() and
+        $exit->hasTransition->hasEffects.interruption_stack == InterruptionStackAction:pop and
+        // Если вход был после t, прерывание началось до завершающей роли и могло быть отложено.
+        $exit=>afterOf($t) and not forAny TraceAct entry {
+            $entry->inFrame == $exit->inFrame and
+            $entry->hasAction->belongsTo == $exit->hasAction->belongsTo and
+            $entry->hasAction=>hasEffects() and
+            $entry->hasAction->hasEffects.interruption_stack == InterruptionStackAction:push and
+            $entry=>afterOf($t) and $entry=>beforeOf($exit)
         }
     }
-};
+})->hasAction;
 
 // Вход в другую ветвь уровня выбранного действия; вход в тело функции сюда не относится.
 // Preorder-конструкция раскрывается до своего действия: оно ещё не выполнено, ветвь не выбрана.

@@ -15,6 +15,7 @@ from src.model.situation import (
     CallSignature,
     Construct,
     SemanticValue,
+    SuspendedInterruption,
     TraceAct,
     TraceState,
     Type,
@@ -245,16 +246,20 @@ class TraceActAdapter:
 
 
 class TraceStateAdapter:
-    def object_name(self, obj: TraceState) -> str:
-        return "trace_state"
+    def object_name(self, obj: TraceState | SuspendedInterruption) -> str:
+        return "trace_state" if isinstance(obj, TraceState) else "suspended"
 
-    def type_name(self, obj: TraceState) -> str:
-        return "TraceState"
+    def type_name(self, obj: TraceState | SuspendedInterruption) -> str:
+        return type(obj).__name__
 
-    def describe(self, obj: TraceState, ctx: LoqiAdapterContext) -> LoqiObjectSpec:
+    def describe(self, obj: TraceState | SuspendedInterruption, ctx: LoqiAdapterContext) -> LoqiObjectSpec:
+        link = ("hasSuspended", obj.suspended) if isinstance(obj, TraceState) else ("below", obj.below)
         return LoqiObjectSpec(
             properties=(ctx.property("interruption_mode", obj.interruption_mode),),
-            relationship_links=ctx.relationship_links("hasInterruptionSemantic", obj.interruption_semantic),
+            relationship_links=(
+                *ctx.relationship_links("hasInterruptionSemantic", obj.interruption_semantic),
+                *ctx.relationship_links(*link),
+            ),
         )
 
 
@@ -299,6 +304,7 @@ def build_situation_loqi_adapters() -> dict[type[Any], LoqiAdapter[Any]]:
         Action: ActionAdapter(),
         TraceAct: TraceActAdapter(),
         TraceState: TraceStateAdapter(),
+        SuspendedInterruption: TraceStateAdapter(),
         SemanticValue: SemanticValueAdapter(),
     }
 

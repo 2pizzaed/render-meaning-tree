@@ -2199,6 +2199,70 @@ def test_implicit_end_action_precedes_end(tmp_path: Path, exit_kind: str, check:
     assert any(act.action is block.end_action() for act in registry.trace_acts)
 
 
+def test_check_finally_suspends_break_until_body_finishes(tmp_path: Path) -> None:
+    code = "while flag:\n    try:\n        break\n    finally:\n        x = 1\n    y = 2\nz = 3"
+    registry = _build_registry(code, language="python")
+    case = CheckCase("break_finally", "python", code, (5, "first"), (), advance_to=(3, "first"))
+    _advance_partial_trace(tmp_path, registry, case)
+    registry.variables["A"] = _role_action(registry, 7, "next")
+    skipped = _run_check(tmp_path, registry)
+    assert skipped.result is False and not skipped.exceptions
+    for spec in (case.action, (7, "next")):
+        registry.variables["A"] = _spec_action(registry, spec)
+        result = _run_check(tmp_path, registry)
+        assert result.result is True and not result.exceptions, _trace_tail(result)
+        _restore_check_trace(registry, result)
+        assert registry.trace_state.interruption_mode is InterruptionType.NONE
+        top = registry.trace_state.suspended
+        if spec[0] == 5:
+            assert top and top.interruption_mode is InterruptionType.BREAK and top.below is None
+        else:
+            assert top is None
+
+
+@pytest.mark.parametrize(
+    ("code", "last_line", "break_line"),
+    [
+        ("""
+        while flag:
+            try:
+                break
+            finally:
+                try:
+                    raise ValueError()
+                except ValueError:
+                    x = 1
+            y = 2
+        z = 3
+        """, 8, 3),
+        ("""
+        while flag:
+            try:
+                raise ValueError()
+            finally:
+                break
+            y = 2
+        z = 3
+        """, 5, 5),
+    ],
+)
+def test_finally_explanation_names_effective_break(
+    tmp_path: Path, code: str, last_line: int, break_line: int
+) -> None:
+    registry = _build_registry(code, language="python")
+    case = CheckCase("finally_break", "python", code, (last_line + 1, "next"), (), advance_to=(last_line, "first"))
+    _advance_partial_trace(tmp_path, registry, case)
+    registry.variables["A"] = _spec_action(registry, case.action)
+    result = solve_pipeline_reasoning(tmp_path, registry, model_dir="domain", json_trace=True).result
+    assert result.result is False and not result.exceptions
+    assert isinstance(result.trace, dict)
+    tree = collect_explanations_from_trace(ExplanationType.ERROR, result.trace)
+    ru = flatten_explanation_texts(tree, loc_code="RU", variables={})
+    en = flatten_explanation_texts(tree, loc_code="EN", variables={})
+    assert f"на строке {break_line}" in " ".join(ru), ru
+    assert f"on line {break_line}" in " ".join(en), en
+
+
 def _assert_next_in_both_graphs(tmp_path: Path, registry: SituationRegistry, expected: Action) -> None:
     """Проверить приём шага в main и продолжить ту же трассу через findCorrect."""
     registry.variables["A"] = expected

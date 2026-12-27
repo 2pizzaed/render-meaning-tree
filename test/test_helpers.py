@@ -14,7 +14,7 @@ from src.helpers.tpg import (
     trace_state_from_loqi,
 )
 from src.model.rules import InterruptionType
-from src.model.situation import SemanticValue, Type, TypeKind
+from src.model.situation import SemanticValue, SuspendedInterruption, Type, TypeKind
 from test.helpers import (
     TEST_DATA_DIR,
     load_dataset_code,
@@ -119,14 +119,40 @@ def test_interruption_restores_the_exact_value_of_a_repeated_action() -> None:
     registry = builder.registry
     registry.trace_state.interruption_mode = InterruptionType.RETURN
     registry.trace_state.interruption_semantic = value
+    registry.trace_state.suspended = SuspendedInterruption(
+        InterruptionType.NONE, below=SuspendedInterruption(InterruptionType.EXCEPTION, action.values[0])
+    )
     serializer, text = registry_to_loqi(registry)
     assert f"hasInterruptionSemantic({serializer.object_name(value)});" in text
 
     registry.trace_state.interruption_semantic = None
+    registry.trace_state.suspended = None
     acts, state = restore_trace_from_loqi(text, registry)
     assert state is not None
     assert state.interruption_semantic is acts[-1].value is value
+    assert state.suspended and state.suspended.interruption_mode is InterruptionType.NONE
+    assert state.suspended.below and state.suspended.below.interruption_semantic is acts[0].value
+    assert state.suspended.below.interruption_mode is InterruptionType.EXCEPTION
     assert acts[0].value is not value
+
+
+@pytest.mark.parametrize("target", ["missing", "saved"])
+def test_invalid_suspended_chain_keeps_current_state(target: str) -> None:
+    registry = TraceBuilder(ast_node(1, "program_entry_point")).registry
+    before = registry.trace_state
+    text = f"""
+    var S = obj state : TraceState {{
+        interruption_mode = InterruptionType:none;
+        hasSuspended(saved);
+    }}
+    obj saved : SuspendedInterruption {{
+        interruption_mode = InterruptionType:break;
+        below({target});
+    }}
+    """
+    with pytest.raises(LookupError, match=target):
+        trace_state_from_loqi(text, registry)
+    assert registry.trace_state is before
 
 
 def test_restore_trace_from_loqi_restores_state_and_trace_chain() -> None:

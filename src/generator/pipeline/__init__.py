@@ -50,6 +50,7 @@ from src.model.rules import (
     ActionDeclaration,
     ConstructDeclaration,
     EffectDeclaration,
+    InterruptionStackAction,
     StructureType,
     TransitionDeclaration,
     load_construct_declarations,
@@ -341,13 +342,21 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
             if existing.ast_id == ast_id and existing.rule is action_decl:
                 return existing
 
+        effects = self._inline_effects_for_node(child)
+        if (
+            action_decl.role == construct.rule.implicit_end_action
+            and action_decl.effects
+            and action_decl.effects.interruption_stack is InterruptionStackAction.POP
+        ):
+            # Вынужденный вход в завершающую роль может не иметь перехода.
+            effects = replace(effects or EffectDeclaration(), interruption_stack=InterruptionStackAction.PUSH)
         action = Action(
             ast_id=ast_id,
             values=[],
             rule=action_decl,
             parent=construct,
             owner=self.registry,
-            effects=self._inline_effects_for_node(child),
+            effects=effects,
         )
         self.registry.add(action)
         return action

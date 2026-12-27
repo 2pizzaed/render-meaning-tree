@@ -622,6 +622,10 @@
             "exception"
           ]
         },
+        "interruption_stack": {
+          "type": "string",
+          "enum": ["push", "pop"]
+        },
         "call_stack": {
           "type": "string",
           "enum": [
@@ -645,6 +649,11 @@
         {
           "required": [
             "call_stack"
+          ]
+        },
+        {
+          "required": [
+            "interruption_stack"
           ]
         }
       ]

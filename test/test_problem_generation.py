@@ -99,7 +99,6 @@ def _checked(
         ("raise unknown()", "не удалось определить тип"),
         ("try:\n    x = 1\nexcept:\n    x = 2", "один тип исключения"),
         ("try:\n    x = 1\nexcept (KeyError, ValueError):\n    x = 2", "один тип исключения"),
-        ("try:\n    x = 1\nfinally:\n    x = 2", "finally"),
     ],
 )
 def test_check_fragment_rejects_fragment_with_reason(code: str, reason: str):
@@ -110,13 +109,15 @@ def test_check_fragment_rejects_fragment_with_reason(code: str, reason: str):
     assert reason in pipeline.termination_reason
 
 
-def test_throw_values_repeat_in_problem_statement() -> None:
+@pytest.mark.parametrize("cleanup", ["", "    finally:\n        y = i\n"])
+def test_throw_values_repeat_in_problem_statement(cleanup: str) -> None:
     pipeline = code_snippet_to_problem_pipeline(
         "for i in range(2):  # <! TTF >\n"
         "    try:\n"
         "        raise ValueError()\n"
         "    except ValueError:\n"
         "        x = i\n"
+        f"{cleanup}"
         "y = x"
     )
     [problem] = pipeline.results()

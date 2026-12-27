@@ -154,6 +154,7 @@ def test_serialize_loqi_construct_links_transitions_to_existing_actions() -> Non
             interruption_start = InterruptionType:none;
             interruption_stop = InterruptionType:none;
             call_stack = CallStackAction:add_frame;
+            interruption_stack = InterruptionStackAction:none;
         }
 
         obj action_END : ActionSpec {
@@ -175,6 +176,7 @@ def test_serialize_loqi_construct_links_transitions_to_existing_actions() -> Non
             interruption_start = InterruptionType:none;
             interruption_stop = InterruptionType:break;
             call_stack = CallStackAction:none;
+            interruption_stack = InterruptionStackAction:none;
         }
 
         obj transition_if_statement_BEGIN_to_END : TransitionSpec {
@@ -195,6 +197,7 @@ def test_serialize_loqi_construct_links_transitions_to_existing_actions() -> Non
             interruption_start = InterruptionType:none;
             interruption_stop = InterruptionType:break;
             call_stack = CallStackAction:add_frame;
+            interruption_stack = InterruptionStackAction:none;
         }
         """
         ).strip()

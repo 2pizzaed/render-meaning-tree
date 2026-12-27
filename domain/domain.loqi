@@ -59,6 +59,25 @@ enum CallStackAction {
 ]
 
 
+enum InterruptionStackAction {
+	none [
+		RU.localizedName = "без изменений стека прерываний" ;
+		EN.localizedName = "no interruption stack change" ;
+	],
+	push [
+		RU.localizedName = "отложить текущее прерывание" ;
+		EN.localizedName = "suspend current interruption" ;
+	],
+	pop [
+		RU.localizedName = "вернуть отложенное прерывание" ;
+		EN.localizedName = "resume suspended interruption" ;
+	],
+} [
+	RU.localizedName = "действие стека прерываний" ;
+	RU.localizedNameCases = "действие|действия|действию|действие|действием|действии" ;
+	EN.localizedName = "interruption stack action" ;
+]
+
 enum TypeKind {
 	value [
 		RU.localizedName = "тип, хранимый по значению" ;
@@ -269,6 +288,7 @@ class Effect {
 	obj prop interruption_stop: InterruptionType ;
 	obj prop interruption_start: InterruptionType ;
 	obj prop call_stack: CallStackAction ;
+	obj prop interruption_stack: InterruptionStackAction ;
 } [
 	RU.localizedName = "эффект" ;
 	RU.localizedNameCases = "эффект|эффекта|эффекту|эффект|эффектом|эффекте" ;
@@ -519,10 +539,22 @@ class TraceAct {
 class TraceState {
 	obj prop interruption_mode: InterruptionType ;
 	rel hasInterruptionSemantic(SemanticValue) : {* -> 1};
+	rel hasSuspended(SuspendedInterruption) : {* -> 1};
 } [
 	RU.localizedName = "состояние трассировки" ;
 	RU.localizedNameCases = "состояние|состояния|состоянию|состояние|состоянием|состоянии" ;
 	EN.localizedName = "trace state" ;
+]
+
+class SuspendedInterruption {
+	obj prop interruption_mode: InterruptionType ;
+
+	rel hasInterruptionSemantic(SemanticValue) : {* -> 1};
+	rel below(SuspendedInterruption) : {* -> 1}; // следующий элемент стека
+} [
+	RU.localizedName = "отложенное прерывание" ;
+	RU.localizedNameCases = "отложенное прерывание|отложенного прерывания|отложенному прерыванию|отложенное прерывание|отложенным прерыванием|отложенном прерывании" ;
+	EN.localizedName = "suspended interruption" ;
 ]
 
 class TraceConfigSpec {

@@ -11,6 +11,7 @@ from src.model.rules import (
     ConstructDeclaration,
     EffectDeclaration,
     Identification,
+    InterruptionStackAction,
     InterruptionType,
     Metadata,
     TransitionDeclaration,
@@ -182,6 +183,7 @@ class EffectDeclarationAdapter:
             obj.interruption_start.value if obj.interruption_start is not None else None,
             obj.interruption_stop.value if obj.interruption_stop is not None else None,
             obj.call_stack.value if obj.call_stack is not None else None,
+            obj.interruption_stack,
         ]
         return "_".join(part for part in parts if part)
 
@@ -200,6 +202,7 @@ class EffectDeclarationAdapter:
                     obj.interruption_stop or InterruptionType.NONE,
                 ),
                 ctx.property("call_stack", obj.call_stack or CallStackAction.NONE),
+                ctx.property("interruption_stack", obj.interruption_stack or InterruptionStackAction.NONE),
             )
         )
 

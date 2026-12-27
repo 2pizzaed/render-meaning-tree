@@ -18,6 +18,7 @@ from src.helpers.bitflags import pack_flags
 from src.model.rules import (
     ConstraintsDeclaration,
     EffectDeclaration,
+    InterruptionStackAction,
     InterruptionType,
     TransitionDeclaration,
 )
@@ -502,6 +503,26 @@ def test_interruption_skill_requires_an_exit(node_type: str) -> None:
     assert "interruption_exits_constructs" not in collect_skills(
         builder.ast, builder.trace
     )
+    builder.act(loop.end_action())
+    assert "interruption_exits_constructs" in collect_skills(builder.ast, builder.trace)
+
+
+def test_suspended_break_does_not_interrupt_finally_body() -> None:
+    builder = TraceBuilder(ast_node(
+        1, "while_loop", body=ast_node(2, "exception_catch_statement", finallyBranch=ast_node(3, "compound_statement"))
+    ))
+    loop = builder.construct(1)
+    outer = builder.construct(2, parent=loop)
+    body = builder.construct(3, parent=outer)
+    start = builder.action(2, outer)
+    start.effects = EffectDeclaration(interruption_start=InterruptionType.BREAK)
+    finish = builder.action(3, outer, role="finally")
+    finish.effects = EffectDeclaration(interruption_stack=InterruptionStackAction.PUSH)
+    builder.act(start)
+    builder.act(finish)
+    builder.act(body.end_action())
+    assert "interruption_exits_constructs" not in collect_skills(builder.ast, builder.trace)
+    builder.act(outer.end_action())
     builder.act(loop.end_action())
     assert "interruption_exits_constructs" in collect_skills(builder.ast, builder.trace)
 

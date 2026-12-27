@@ -7,7 +7,13 @@ from dataclasses import dataclass
 from src.generator.registry import SituationRegistry
 from src.generator.serialization import registry_to_loqi
 from src.model.rules import InterruptionType, TransitionDeclaration
-from src.model.situation import Action, SemanticValue, TraceAct, TraceState
+from src.model.situation import (
+    Action,
+    SemanticValue,
+    SuspendedInterruption,
+    TraceAct,
+    TraceState,
+)
 
 _TRACE_ACT_OBJECT_RE = re.compile(
     r"(?:var\s+(?P<var_name>\w+)\s*=\s*)?obj\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*:\s*TraceAct\s*\{(?P<body>.*?)\}",
@@ -18,13 +24,15 @@ _TRACE_ACT_REF_RE = re.compile(
     r"\((?P<target>[A-Za-z_][A-Za-z0-9_]*)\)\s*;"
 )
 _TRACE_STATE_OBJECT_RE = re.compile(
-    r"(?:var\s+(?P<var_name>\w+)\s*=\s*)?obj\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*:\s*TraceState\s*\{(?P<body>.*?)\}",
+    r"(?:var\s+(?P<var_name>\w+)\s*=\s*)?obj\s+(?P<name>\w+)\s*:\s*"
+    r"(?P<kind>TraceState|SuspendedInterruption)\s*\{(?P<body>.*?)\}",
     re.DOTALL,
 )
 _TRACE_STATE_MODE_RE = re.compile(
     r"\binterruption_mode\s*=\s*InterruptionType:(?P<mode>[A-Za-z_][A-Za-z0-9_]*)\s*;"
 )
 _TRACE_STATE_SEMANTIC_RE = re.compile(r"\bhasInterruptionSemantic\((\w+)\)\s*;")
+_TRACE_STATE_NEXT_RE = re.compile(r"\b(?:hasSuspended|below)\((\w+)\)\s*;")
 _TRACE_STATE_VAR_REF_RE = re.compile(
     r"\bvar\s+S\s*=\s*(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*;",
 )
@@ -47,6 +55,7 @@ class _TraceStateSpec:
     object_name: str
     interruption_mode: InterruptionType
     semantic_name: str | None
+    next_name: str | None
     variable_name: str | None
 
 
@@ -120,17 +129,32 @@ def trace_state_from_loqi(
     registry: SituationRegistry,
 ) -> TraceState | None:
     """Восстановить TraceState из LOQI-текста и заменить registry.trace_state."""
-    trace_state_spec = _parse_trace_state_spec(loqi_text)
-    if trace_state_spec is None:
+    spec, stack = _parse_trace_state_specs(loqi_text)
+    if spec is None:
         return None
 
-    trace_state = TraceState(interruption_mode=trace_state_spec.interruption_mode)
-    if trace_state_spec.semantic_name is not None:
-        serializer, _ = registry_to_loqi(registry)
-        value = serializer.object_by_name(trace_state_spec.semantic_name)
-        if not isinstance(value, SemanticValue):
-            raise LookupError(f"Expected SemanticValue for {trace_state_spec.semantic_name!r}")
-        trace_state.interruption_semantic = value
+    trace_state = TraceState(spec.interruption_mode)
+    current: TraceState | SuspendedInterruption = trace_state
+    serializer = None
+    while True:
+        if spec.semantic_name is not None:
+            if serializer is None:
+                serializer, _ = registry_to_loqi(registry)
+            value = serializer.object_by_name(spec.semantic_name)
+            if not isinstance(value, SemanticValue):
+                raise LookupError(f"Expected SemanticValue for {spec.semantic_name!r}")
+            current.interruption_semantic = value
+        if spec.next_name is None:
+            break
+        if spec.next_name not in stack:
+            raise LookupError(f"Missing or cyclic SuspendedInterruption {spec.next_name!r}")
+        spec = stack.pop(spec.next_name)
+        saved = SuspendedInterruption(spec.interruption_mode)
+        if isinstance(current, TraceState):
+            current.suspended = saved
+        else:
+            current.below = saved
+        current = saved
     registry.add(trace_state)
     return trace_state
 
@@ -178,44 +202,52 @@ def _parse_trace_act_specs(loqi_text: str) -> list[_TraceActSpec]:
     return trace_specs
 
 
-def _parse_trace_state_spec(loqi_text: str) -> _TraceStateSpec | None:
+def _parse_trace_state_specs(
+    loqi_text: str,
+) -> tuple[_TraceStateSpec | None, dict[str, _TraceStateSpec]]:
+    """Выбрать состояние S и собрать отложенные прерывания по именам объектов."""
     specs: list[_TraceStateSpec] = []
+    stack: dict[str, _TraceStateSpec] = {}
     for match in _TRACE_STATE_OBJECT_RE.finditer(loqi_text):
         mode_match = _TRACE_STATE_MODE_RE.search(match.group("body"))
         if mode_match is None:
             raise ValueError(
-                f"TraceState {match.group('name')!r} does not declare interruption_mode"
+                f"{match['kind']} {match['name']!r} does not declare interruption_mode"
             )
         semantic = _TRACE_STATE_SEMANTIC_RE.search(match.group("body"))
-        specs.append(
-            _TraceStateSpec(
-                object_name=match.group("name"),
-                interruption_mode=InterruptionType(mode_match.group("mode")),
-                semantic_name=semantic[1] if semantic else None,
-                variable_name=match.group("var_name"),
-            )
+        link = _TRACE_STATE_NEXT_RE.search(match["body"])
+        spec = _TraceStateSpec(
+            object_name=match["name"],
+            interruption_mode=InterruptionType(mode_match["mode"]),
+            semantic_name=semantic[1] if semantic else None,
+            next_name=link[1] if link else None,
+            variable_name=match["var_name"],
         )
+        if match["kind"] == "TraceState":
+            specs.append(spec)
+        else:
+            stack[spec.object_name] = spec
 
     if not specs:
-        return None
+        return None, stack
 
     direct_variable_match = next(
         (trace_state for trace_state in specs if trace_state.variable_name == "S"),
         None,
     )
     if direct_variable_match is not None:
-        return direct_variable_match
+        return direct_variable_match, stack
 
     variable_ref_match = _TRACE_STATE_VAR_REF_RE.search(loqi_text)
     if variable_ref_match is not None:
         object_name = variable_ref_match.group("name")
         for trace_state in specs:
             if trace_state.object_name == object_name:
-                return trace_state
+                return trace_state, stack
         raise LookupError(f"Variable 'S' references unknown TraceState {object_name!r}")
 
     if len(specs) == 1:
-        return specs[0]
+        return specs[0], stack
 
     raise LookupError("Expected a single TraceState or an explicit variable 'S'")
 

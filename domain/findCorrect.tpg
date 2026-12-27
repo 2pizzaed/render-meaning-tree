@@ -283,7 +283,34 @@ fragment resolveCall(call: ConcreteConstruct, definition: ConcreteConstruct, las
 }
 
 
-lambda applyInterruptionMode(E: Effect, S: TraceState, source: TraceAct) =
+// Аргументы лямбды подставляются как выражения. Фиксируем вершину до замены связи.
+lambda changeInterruptionStack(E: Effect, S: TraceState) = {
+    forAny SuspendedInterruption top [S=>hasSuspended($top)] { {
+        S -=> hasSuspended($top);
+        if (E.interruption_stack == InterruptionStackAction:push) {
+            S +=> hasSuspended(+obj : SuspendedInterruption ({ below($top); }))
+        } else {
+            if ($top=>below()) S +=> hasSuspended($top->below);
+            if (S.interruption_mode == InterruptionType:none) {
+                S.interruption_mode = $top.interruption_mode;
+                if ($top=>hasInterruptionSemantic()) S +=> hasInterruptionSemantic($top->hasInterruptionSemantic)
+            }
+        };
+        true
+    } };
+    // Сохраняем и none, иначе вложенный обычный выход снимет чужое прерывание.
+    if (E.interruption_stack == InterruptionStackAction:push) {
+        if (not S=>hasSuspended()) S +=> hasSuspended(+obj : SuspendedInterruption ());
+        S->hasSuspended.interruption_mode = S.interruption_mode;
+        if (S=>hasInterruptionSemantic()) {
+            S->hasSuspended +=> hasInterruptionSemantic(S->hasInterruptionSemantic);
+            S -=> hasInterruptionSemantic(S->hasInterruptionSemantic)
+        };
+        S.interruption_mode = InterruptionType:none
+    }
+};
+
+lambda applyInterruptionMode(E: Effect, S: TraceState, source: TraceAct) = {
     if (E.interruption_start != InterruptionType:none or (
         E.interruption_stop != InterruptionType:none and
         (E.interruption_stop == InterruptionType:any or S.interruption_mode == E.interruption_stop)
@@ -293,6 +320,8 @@ lambda applyInterruptionMode(E: Effect, S: TraceState, source: TraceAct) =
             S +=> hasInterruptionSemantic(source->hasValue);
         S.interruption_mode = E.interruption_start
     };
+    if (E.interruption_stack != InterruptionStackAction:none) changeInterruptionStack(E, S)
+};
 
 lambda findUnusedValue(A: ConcreteAction) = findExtreme unused [
     $unused == A->hasValue or $unused=>isCloserToThan(A->hasValue, $v)
@@ -536,7 +565,9 @@ fragment findLastTracedAction(last: TraceAct) {
             if (current->derivedFrom=>hasEffects()) applyInterruptionMode(current->derivedFrom->hasEffects, S, currentAct);
 
             if (exit=>hasEffects()) applyInterruptionMode(exit->hasEffects, S, last);
-            if (current=>hasEffects()) applyInterruptionMode(current->hasEffects, S, currentAct);
+            // Эффект входа уже сработал, повторный push отменил бы выход.
+            if (current=>hasEffects() and current->hasEffects.interruption_stack != InterruptionStackAction:push)
+                applyInterruptionMode(current->hasEffects, S, currentAct);
 
             exitPrev +=> directlyBeforeOf(last);
         });

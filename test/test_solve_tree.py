@@ -12,6 +12,8 @@ from src.generator.registry import SituationRegistry
 from src.generator.utilities import code_snippet_to_registry
 from src.helpers.files import open_file_and_wait, resolve_project_root
 from src.helpers.tpg import (
+    TraceStep,
+    check_graph_stepwise_reasoning,
     restore_trace_from_loqi,
     solve_graph_full_reasoning,
     solve_pipeline_reasoning,
@@ -1716,6 +1718,135 @@ def test_uncaught_throw_stops_program(tmp_path: Path, code: str) -> None:
     assert registry.variables["P"] is registry.trace_acts[-1]
     assert not any(act.action.rule.role in {"handler", "next"} for act in registry.trace_acts)
     assert registry.trace_state.interruption_mode is InterruptionType.EXCEPTION
+
+
+@pytest.mark.parametrize("exit_statement", ["break", "continue", "return 1"])
+def test_finally_before_early_exit(tmp_path: Path, exit_statement: str) -> None:
+    registry = _build_registry(
+        f"""
+        def f():
+            while flag:
+                try:
+                    {exit_statement}
+                finally:
+                    x = 1
+                y = 2
+            return 0
+        f()
+        """,
+        language="python",
+    )
+    solve_graph_full_reasoning(tmp_path, registry, model_dir="domain")
+    actions = [act.action for act in registry.trace_acts]
+    count = 2 if exit_statement == "continue" else 1
+    assert sum(a.rule.role == "finally" for a in actions) == count
+    assert actions.count(require_line_action(registry, 6, action_index=1)) == count
+    assert require_line_action(registry, 7) not in actions
+    assert (require_line_action(registry, 8) in actions) == (exit_statement != "return 1")
+    assert registry.trace_state.suspended is None
+
+
+@pytest.mark.parametrize(
+    ("language", "code", "handler_index"),
+    [
+        ("python", """
+            try:
+                try:
+                    raise ValueError()
+                finally:
+                    try:
+                        x = 1
+                    finally:
+                        x = 2
+            except ValueError:
+                y = 1
+            except KeyError:
+                y = 2
+        """, 0),
+        ("python", """
+            try:
+                try:
+                    raise ValueError()
+                finally:
+                    raise KeyError()
+            except ValueError:
+                y = 1
+            except KeyError:
+                y = 2
+        """, 1),
+        ("python", """
+            try:
+                try:
+                    x = 1
+                except ValueError:
+                    x = 2
+                else:
+                    raise ValueError()
+                finally:
+                    try:
+                        raise KeyError()
+                    except KeyError:
+                        x = 3
+            except ValueError:
+                y = 1
+        """, 0),
+        ("java", """
+            try {
+                try { throw new RuntimeException(); }
+                finally { int x = 1; }
+            } catch (RuntimeException e) { int y = 2; }
+        """, 0),
+    ],
+)
+def test_finally_propagates_current_exception(
+    tmp_path: Path, language: str, code: str, handler_index: int
+) -> None:
+    registry = _build_registry(code, language=language)
+    stops: set[int] = set()
+    solve_graph_full_reasoning(tmp_path, registry, model_dir="domain", solver_stops=stops)
+    actions = [act.action for act in registry.trace_acts]
+    assert sum(a.rule.role == "finally" for a in actions) == code.count("finally")
+    outer = actions[0].parent.action_by_role("first")[0].expands_to()
+    assert outer is not None
+    handlers = [a for a in actions if a.rule.role == "handler"]
+    assert handlers[-1] is outer.action_by_role("handler")[handler_index]
+    assert registry.trace_state.suspended is None
+    assert registry.trace_state.interruption_mode is InterruptionType.NONE
+    assert registry.trace_state.interruption_semantic is None
+
+    steps = [TraceStep(actions[i]) for i in sorted(stops) if actions[i].is_opaque]
+    del registry.trace_acts[1:]
+    registry.variables["P"] = registry.trace_acts[0]
+    checked = check_graph_stepwise_reasoning(tmp_path, registry, steps, model_dir="domain")
+    assert checked.result.result is True and not checked.result.exceptions, (
+        checked.step_index, steps[checked.step_index or 0].action.rule.role, str(checked.result.trace)[-1400:]
+    )
+    assert registry.trace_state.suspended is None
+
+
+def test_finally_return_overrides_exception_from_handler(tmp_path: Path) -> None:
+    registry = _build_registry(
+        """
+        def f():
+            try:
+                raise ValueError()
+            except ValueError:
+                raise KeyError()
+            finally:
+                return 1
+        f()
+        x = 2
+        """,
+        language="python",
+    )
+    solve_graph_full_reasoning(tmp_path, registry, model_dir="domain")
+    actions = [act.action for act in registry.trace_acts]
+    assert require_line_action(registry, 5, action_index=1) in actions
+    assert require_line_action(registry, 7, action_index=1) in actions
+    assert actions[-2] is actions[0].parent.action_by_role("next")[0]
+    assert registry.trace_state.interruption_mode is InterruptionType.NONE
+    assert registry.trace_state.interruption_semantic is None
+    assert registry.trace_state.suspended is None
 
 
 def test_throw_after_nested_call(tmp_path: Path) -> None:

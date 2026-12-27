@@ -40,6 +40,12 @@ class TypeMatchingKind(StrEnum):
     COMPATIBLE = "compatible"
 
 
+class InterruptionStackAction(StrEnum):
+    NONE = "none"
+    PUSH = "push"
+    POP = "pop"
+
+
 class CallStackAction(StrEnum):
     NONE = "none"
     ADD_FRAME = "add_frame"
@@ -266,11 +272,14 @@ class EffectDeclaration(SharedDeclaration):
     interruption_start: InterruptionType | None = None
     interruption_stop: InterruptionType | None = None
     call_stack: CallStackAction | None = None
+    interruption_stack: InterruptionStackAction | None = None
 
     def __post_init__(self) -> None:
         self.interruption_start = _coerce_interruption_type(self.interruption_start)
         self.interruption_stop = _coerce_interruption_type(self.interruption_stop)
         self.call_stack = _coerce_call_stack_action(self.call_stack)
+        if self.interruption_stack is not None:
+            self.interruption_stack = InterruptionStackAction(self.interruption_stack)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> EffectDeclaration:
@@ -280,6 +289,7 @@ class EffectDeclaration(SharedDeclaration):
             ),
             interruption_stop=_coerce_interruption_type(data.get("interruption_stop")),
             call_stack=_coerce_call_stack_action(data.get("call_stack")),
+            interruption_stack=data.get("interruption_stack"),
         )
 
 
@@ -721,6 +731,7 @@ def _copy_effect(effect: EffectDeclaration | None) -> EffectDeclaration | None:
         interruption_start=effect.interruption_start,
         interruption_stop=effect.interruption_stop,
         call_stack=effect.call_stack,
+        interruption_stack=effect.interruption_stack,
     )
 
 
@@ -739,6 +750,7 @@ def _merge_effects(
         if base.interruption_stop is not None
         else added.interruption_stop,
         call_stack=base.call_stack if base.call_stack is not None else added.call_stack,
+        interruption_stack=base.interruption_stack or added.interruption_stack,
     )
 
 

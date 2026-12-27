@@ -17,7 +17,12 @@ from src.generator.helpers.trace_features import (
 from src.generator.registry import SituationRegistry
 from src.generator.type_conversions import TypeConversionRegistry
 from src.helpers.bitflags import bit
-from src.model.rules import EffectDeclaration, InterruptionType, StructureType
+from src.model.rules import (
+    EffectDeclaration,
+    InterruptionStackAction,
+    InterruptionType,
+    StructureType,
+)
 from src.model.situation import (
     CallArgument,
     CallSignature,
@@ -101,11 +106,27 @@ def _interruption_modes(
     ast: ASTNodeManager, trace: Sequence[TraceAct]
 ) -> Iterator[tuple[TraceAct, InterruptionType]]:
     mode = InterruptionType.NONE
+    suspended: list[tuple[Construct, InterruptionType]] = []
     for act in trace:
         yield act, mode
         mode = _action_mode(ast, act, mode)
-        if act.used_transition is not None:
-            mode = _apply_effect(mode, act.used_transition.effects)
+        action = act.action
+        transition = act.used_transition
+        effect = transition.effects if transition else None
+        mode = _apply_effect(mode, effect)
+        change = effect.interruption_stack if effect else None
+        if change is None and action.effects:
+            change = action.effects.interruption_stack
+        # При вынужденном выходе END не имеет перехода с эффектом pop.
+        if transition is None and action.rule.role == "END" and suspended and suspended[-1][0] is action.parent:
+            change = InterruptionStackAction.POP
+        if change is InterruptionStackAction.PUSH:
+            suspended.append((action.parent, mode))
+            mode = InterruptionType.NONE
+        elif change is InterruptionStackAction.POP and suspended:
+            _, saved = suspended.pop()
+            if mode is InterruptionType.NONE:
+                mode = saved
 
 
 def _action_mode(

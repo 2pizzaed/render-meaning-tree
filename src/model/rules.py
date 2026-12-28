@@ -28,6 +28,7 @@ class InterruptionType(StrEnum):
     CONTINUE = "continue"
     RETURN = "return"
     EXCEPTION = "exception"
+    FATAL = "fatal"
     ANY = "any"
     NONE = "none"
 
@@ -44,6 +45,7 @@ class InterruptionStackAction(StrEnum):
     NONE = "none"
     PUSH = "push"
     POP = "pop"
+    POP_OR_TERMINATE = "pop_or_terminate"
 
 
 class CallStackAction(StrEnum):

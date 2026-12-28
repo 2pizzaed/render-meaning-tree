@@ -24,6 +24,7 @@ from src.model.rules import (
     StructureType,
 )
 from src.model.situation import (
+    Action,
     CallArgument,
     CallSignature,
     Construct,
@@ -106,7 +107,7 @@ def _interruption_modes(
     ast: ASTNodeManager, trace: Sequence[TraceAct]
 ) -> Iterator[tuple[TraceAct, InterruptionType]]:
     mode = InterruptionType.NONE
-    suspended: list[tuple[Construct, InterruptionType]] = []
+    suspended: list[tuple[Action, InterruptionType]] = []
     for act in trace:
         yield act, mode
         mode = _action_mode(ast, act, mode)
@@ -117,15 +118,24 @@ def _interruption_modes(
         change = effect.interruption_stack if effect else None
         if change is None and action.effects:
             change = action.effects.interruption_stack
-        # При вынужденном выходе END не имеет перехода с эффектом pop.
-        if transition is None and action.rule.role == "END" and suspended and suspended[-1][0] is action.parent:
-            change = InterruptionStackAction.POP
+        # При вынужденном выходе эффект берётся у роли, открывшей уровень стека.
+        if (
+            transition is None and action.rule.role == "END"
+            and suspended and suspended[-1][0].parent is action.parent
+        ):
+            exit_effect = suspended[-1][0].rule.effects
+            change = exit_effect.interruption_stack if exit_effect else InterruptionStackAction.POP
         if change is InterruptionStackAction.PUSH:
-            suspended.append((action.parent, mode))
+            suspended.append((action, mode))
             mode = InterruptionType.NONE
-        elif change is InterruptionStackAction.POP and suspended:
+        elif change in {InterruptionStackAction.POP, InterruptionStackAction.POP_OR_TERMINATE} and suspended:
             _, saved = suspended.pop()
-            if mode is InterruptionType.NONE:
+            if (
+                change is InterruptionStackAction.POP_OR_TERMINATE
+                and mode == saved == InterruptionType.EXCEPTION
+            ):
+                mode = InterruptionType.FATAL
+            elif mode is InterruptionType.NONE:
                 mode = saved
 
 

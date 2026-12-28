@@ -483,7 +483,7 @@ for_structure:
       kind: optional
       opaque: false
       effects:
-        - interruption_stack: pop
+        - interruption_stack: pop_or_terminate
   transitions:
     - from: BEGIN
       to: init

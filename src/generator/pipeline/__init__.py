@@ -348,7 +348,10 @@ class LearningProblemGeneratorPipeline(Pipeline[SituationRegistry]):
         if (
             action_decl.role == construct.rule.implicit_end_action
             and action_decl.effects
-            and action_decl.effects.interruption_stack is InterruptionStackAction.POP
+            and action_decl.effects.interruption_stack in {
+                InterruptionStackAction.POP,
+                InterruptionStackAction.POP_OR_TERMINATE,
+            }
         ):
             # Вынужденный вход в завершающую роль может не иметь перехода.
             effects = replace(effects or EffectDeclaration(), interruption_stack=InterruptionStackAction.PUSH)

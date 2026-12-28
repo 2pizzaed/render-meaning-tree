@@ -7,6 +7,7 @@ from src.model.rules import (
     ActionDeclaration,
     CallStackAction,
     ConstructDeclaration,
+    StructureType,
     TransitionDeclaration,
 )
 from src.model.situation import (
@@ -347,6 +348,9 @@ def _frame_acts(trace_acts: list[TraceAct]) -> list[TraceAct]:
         role = trace_act.action.rule.role
         if order > 0 and role == "BEGIN" and _enters_call_frame(trace_acts[order - 1]):
             stack.append((trace_acts[order - 1], trace_act.action.parent))
+        # При аварийном завершении END программы пропускает выходы из активных вызовов.
+        if role == "END" and trace_act.action.parent.rule.kind.structure is StructureType.PROGRAM:
+            del stack[1:]
         frames.append(stack[-1][0])
         if len(stack) > 1 and role == "END" and trace_act.action.parent is stack[-1][1]:
             stack.pop()

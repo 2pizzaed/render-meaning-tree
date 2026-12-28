@@ -624,7 +624,7 @@
         },
         "interruption_stack": {
           "type": "string",
-          "enum": ["push", "pop"]
+          "enum": ["push", "pop", "pop_or_terminate"]
         },
         "call_stack": {
           "type": "string",

@@ -289,6 +289,11 @@ def find_graph_next_correct_action(
             "reasoner returned correct result without exported specificDomain"
         )
 
+    # При раскрутке граф может закрыть вызов непрозрачным END и сразу завершить программу.
+    tail = output.trace_acts[-1] if output.trace_acts else None
+    if tail is not None and _is_root_end_action(registry, tail.action):
+        return NextCorrectActionOutput(output=output, action=None, finished=True)
+
     opaque_acts = [
         trace_act
         for trace_act in output.trace_acts[previous_trace_length:]
@@ -301,9 +306,6 @@ def find_graph_next_correct_action(
             output=output, action=act.action, finished=False, value=value
         )
 
-    tail = output.trace_acts[-1] if output.trace_acts else None
-    if tail is not None and _is_root_end_action(registry, tail.action):
-        return NextCorrectActionOutput(output=output, action=None, finished=True)
     raise RuntimeError(
         "findCorrect did not append an opaque trace action; "
         f"last trace act: {_describe_trace_act(tail)}"

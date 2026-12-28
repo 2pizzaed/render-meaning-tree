@@ -12,6 +12,7 @@ from src.helpers.tpg.reasoning import (
     find_graph_next_correct_action,
     solve_graph_full_reasoning,
 )
+from src.model.rules import InterruptionType
 from src.types import SupportedProgrammingLanguage
 from test.playground.app import serialize_reasoning_result
 
@@ -127,6 +128,74 @@ def test_throw_during_local_initialization(tmp_path: Path, statement: str, expec
     assert result.result is True and not result.exceptions
     bindings = call_bindings(registry.code.ast, registry.trace_acts)
     assert [registry.code.code_piece(actual.ast_id) for _, actual, _ in bindings] == expected
+
+
+@pytest.mark.parametrize(
+    "statement",
+    ["A a; throw 1;", "B b;", "f();"],
+    ids=["cleanup", "rollback", "nested_call"],
+)
+def test_second_exception_terminates_unwinding(tmp_path: Path, statement: str) -> None:
+    code = (
+        "struct X { X(){} ~X(){} }; struct A { A(){} ~A() noexcept(false) { throw 2; } }; "
+        "struct B { A a; B(){ throw 1; } }; "
+        "void f(){ A a; throw 1; } "
+        f"int main(){{ try {{ X x; {statement} }} catch(int e) {{ int caught = 1; }} }}"
+    )
+    registry = code_snippet_to_registry(code, language="c++", mode="full")
+    for _ in range(30):
+        state = registry.trace_state
+        if state.interruption_mode is InterruptionType.EXCEPTION and state.suspended is not None:
+            break
+        hint = find_graph_next_correct_action(tmp_path, registry, model_dir="domain", tag="cpp")
+        assert not hint.finished
+    else:
+        pytest.fail("Не достигнут второй throw")
+    before = registry.clone()
+    hint = find_graph_next_correct_action(tmp_path, registry, model_dir="domain", tag="cpp")
+    assert hint.finished and hint.action is None
+    assert not any(act.action.rule.role == "handler" for act in registry.trace_acts)
+    calls = [formal.name for _, _, formal in call_bindings(registry.code.ast, registry.trace_acts)]
+    assert "~A" in calls and "~X" not in calls
+    assert registry.trace_state.interruption_mode is InterruptionType.FATAL
+    assert registry.trace_state.interruption_semantic is None and registry.trace_state.suspended is None
+    assert "everything_evaluated" in str(hint.output.result.trace)
+    assert registry.trace_acts[-1].action is registry.trace_acts[0].action.parent.end_action()
+
+    handler = before.find_actions(role="handler")[0]
+    checked = check_graph_stepwise_reasoning(
+        tmp_path, before, [TraceStep(handler)], model_dir="domain", tag="cpp", json_trace=True
+    )
+    assert checked.result.result is True and not checked.result.exceptions
+    assert before.trace_state.interruption_mode is InterruptionType.FATAL
+    assert not any(act.action is handler for act in before.trace_acts)
+    assert "everything_evaluated" in str(checked.result.trace)
+    texts = serialize_reasoning_result(checked.result, "c++")["localizedExplanations"]
+    assert isinstance(texts, dict)
+    assert "второе исключение" in str(texts["RU"]) and "second exception" in str(texts["EN"])
+    assert "std::terminate()" in str(texts["RU"]) and "std::terminate()" in str(texts["EN"])
+
+
+@pytest.mark.parametrize(
+    ("body", "statement", "caught_type", "handlers"),
+    [
+        ("try { throw 2; } catch(int e) {}", "throw true;", "bool", 2),
+        ("throw 2;", "", "int", 1),
+    ],
+)
+def test_destructor_exception_without_termination(
+    tmp_path: Path, body: str, statement: str, caught_type: str, handlers: int
+) -> None:
+    code = (
+        f"struct A {{ A(){{}} ~A() noexcept(false) {{ {body} }} }}; "
+        f"int main(){{ try {{ A a; {statement} }} catch({caught_type} e) {{}} }}"
+    )
+    registry = code_snippet_to_registry(code, language="c++", mode="full")
+    registry.variables["P"] = registry.trace_acts[-1]
+    solve_graph_full_reasoning(tmp_path, registry, model_dir="domain", tag="cpp")
+    assert sum(act.action.rule.role == "handler" for act in registry.trace_acts) == handlers
+    assert registry.trace_state.interruption_mode is InterruptionType.NONE
+    assert registry.trace_state.suspended is None
 
 
 def test_lifetime_buttons_and_hints(tmp_path: Path) -> None:

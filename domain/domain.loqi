@@ -19,6 +19,11 @@ enum InterruptionType {
 		RU.localizedNameCases = "исключение|исключения|исключению|исключение|исключением|исключении" ;
 		EN.localizedName = "exception" ;
 	],
+	fatal [
+		RU.localizedName = "аварийное завершение программы" ;
+		RU.localizedNameCases = "аварийное завершение|аварийного завершения|аварийному завершению|аварийное завершение|аварийным завершением|аварийном завершении" ;
+		EN.localizedName = "abnormal program termination" ;
+	],
 	any [
 		RU.localizedName = "любое" ;
 		RU.localizedNameCases = "любое|любого|любому|любое|любым|любом" ;
@@ -71,6 +76,10 @@ enum InterruptionStackAction {
 	pop [
 		RU.localizedName = "вернуть отложенное прерывание" ;
 		EN.localizedName = "resume suspended interruption" ;
+	],
+	pop_or_terminate [
+		RU.localizedName = "вернуть отложенное прерывание или завершить программу при втором исключении" ;
+		EN.localizedName = "resume suspended interruption or terminate on a second exception" ;
 	],
 } [
 	RU.localizedName = "действие стека прерываний" ;

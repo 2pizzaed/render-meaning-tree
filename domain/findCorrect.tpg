@@ -289,6 +289,11 @@ lambda changeInterruptionStack(E: Effect, S: TraceState) = {
         S -=> hasSuspended($top);
         if (E.interruption_stack == InterruptionStackAction:push) {
             S +=> hasSuspended(+obj : SuspendedInterruption ({ below($top); }))
+        } else if (E.interruption_stack == InterruptionStackAction:pop_or_terminate and
+                   $top.interruption_mode == InterruptionType:exception and
+                   S.interruption_mode == InterruptionType:exception) {
+            S.interruption_mode = InterruptionType:fatal;
+            if (S=>hasInterruptionSemantic()) S -=> hasInterruptionSemantic(S->hasInterruptionSemantic)
         } else {
             if ($top=>below()) S +=> hasSuspended($top->below);
             if (S.interruption_mode == InterruptionType:none) {
@@ -504,7 +509,7 @@ fragment findLastTracedAction(last: TraceAct) {
     // было начато прерывание, нужно последовательно выходить из всех конструктов, пока не найдем остановку прерывания
     // либо переход, заданный для этого прерывания
     while (
-        S.interruption_mode != InterruptionType:none and (
+        S.interruption_mode != InterruptionType:none and S.interruption_mode != InterruptionType:fatal and (
             last->hasAction->belongsTo->derivedFrom.structure_type != StructureType:program or
             S.interruption_mode == InterruptionType:exception and last->hasAction->derivedFrom.role != "END"
         )
@@ -573,6 +578,18 @@ fragment findLastTracedAction(last: TraceAct) {
         });
         }
         true, null -> out;
+    };
+
+    // После второго исключения не ищем обработчики и не выполняем оставшиеся деструкторы.
+    ask (S.interruption_mode == InterruptionType:fatal) out false else {
+        var root: TraceAct = find TraceAct a { $a->inFrame == $a };
+        var endProgram: ConcreteAction = find ConcreteAction a {
+            $a->belongsTo == root->hasAction->belongsTo and $a->derivedFrom.role == "END"
+        };
+        conclude: true with ({
+            P = +obj : TraceAct ({ hasAction(endProgram); inFrame(root); });
+            last +=> directlyBeforeOf(P);
+        }) [ skill = "everything_evaluated" ; ];
     };
 
     // последнее вычисленное действие является END в его конструкте

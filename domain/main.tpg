@@ -12,6 +12,11 @@ lambda changeInterruptionStack(E: Effect, S: TraceState) = {
         S -=> hasSuspended($top);
         if (E.interruption_stack == InterruptionStackAction:push) {
             S +=> hasSuspended(+obj : SuspendedInterruption ({ below($top); }))
+        } else if (E.interruption_stack == InterruptionStackAction:pop_or_terminate and
+                   $top.interruption_mode == InterruptionType:exception and
+                   S.interruption_mode == InterruptionType:exception) {
+            S.interruption_mode = InterruptionType:fatal;
+            if (S=>hasInterruptionSemantic()) S -=> hasInterruptionSemantic(S->hasInterruptionSemantic)
         } else {
             if ($top=>below()) S +=> hasSuspended($top->below);
             if (S.interruption_mode == InterruptionType:none) {
@@ -466,7 +471,8 @@ lambda isInterruptionExit(t: TraceAct) =
 lambda lastInterrupterAction() = (findExtreme last [not $last=>beforeOf($t)] among TraceAct t {
     startsInterruption($t->hasAction) and not forAny TraceAct exit {
         $exit=>hasTransition() and $exit->hasTransition=>hasEffects() and
-        $exit->hasTransition->hasEffects.interruption_stack == InterruptionStackAction:pop and
+        ($exit->hasTransition->hasEffects.interruption_stack == InterruptionStackAction:pop or
+         $exit->hasTransition->hasEffects.interruption_stack == InterruptionStackAction:pop_or_terminate) and
         // Если вход был после t, прерывание началось до завершающей роли и могло быть отложено.
         $exit=>afterOf($t) and not forAny TraceAct entry {
             $entry->inFrame == $exit->inFrame and
@@ -1996,6 +2002,13 @@ tpg CtrlFlow_check(S: TraceState, P: TraceAct, A: ConcreteAction, V: SemanticVal
         P->hasAction->belongsTo->derivedFrom.structure_type == StructureType:program and
         P->hasAction->derivedFrom.role == "END"
     ) out false else {
+        ask (S.interruption_mode == InterruptionType:fatal) out false else {
+            conclude: true [
+                skill = "everything_evaluated" ;
+                RU.explanation = "Первое исключение вызвало раскрутку стека. Во время раскрутки из деструктора вышло второе исключение. В этом случае C++ вызывает <code>std::terminate()</code> и завершает программу." ;
+                EN.explanation = "The first exception started stack unwinding. A second exception escaped a destructor during unwinding. In this case C++ calls <code>std::terminate()</code> and ends the program." ;
+            ];
+        };
         var Program: ConcreteConstruct = P->hasAction->belongsTo;
         conclude: true [
             skill = "everything_evaluated" ;

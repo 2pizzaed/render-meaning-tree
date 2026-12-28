@@ -660,8 +660,7 @@ block_structure:
       to: next       # переход к следующему элементу
       to_when_absent: END
 
-# Локальный объект уничтожается при выходе из области видимости.
-# Если создание объекта прервано исключением, уничтожаются уже созданные поля и базовые части объекта.
+# Область открывается после успешной инициализации объекта.
 lifetime_scope_structure:
   kind: statement.compound
   ast_node: __lifetime_scope__
@@ -670,10 +669,10 @@ lifetime_scope_structure:
     locale_pronoun: she
   implicit_end_action: cleanup
   actions:
-    - role: initializer
+    - role: initializer  # Следующий вызов инициализатора или вложенная область.
       opaque: false
       generalization: part
-    - role: nested_body
+    - role: nested_body  # Тело конструктора после инициализации родительских классов и полей.
       kind: compound
       opaque: false
       generalization: part
@@ -681,11 +680,11 @@ lifetime_scope_structure:
         locale_trace_name: constructor_body
         locale_pronoun: it
         identifier: true
-    - role: item
+    - role: item  # Очередной оператор после объявления локального объекта.
       generalization: part
-    - *cleanup_action
+    - *cleanup_action  # Уничтожение локального объекта при любом выходе.
     - <<: *cleanup_action
-      role: rollback
+      role: rollback  # Уничтожение поля или объекта родительского класса при исключении.
   transitions:
     - &lifetime_sequence
       from: BEGIN
@@ -701,11 +700,11 @@ lifetime_scope_structure:
     - &lifetime_exception
       from: BEGIN
       to: rollback
-      to_when_absent: cleanup
+      to_when_absent: cleanup  # Для локального объекта.
       constraints:
         interruption_mode: exception
     - <<: *lifetime_exception
-      from: part
+      from: part  # Общее правило для initializer, nested_body и item.
     - from: cleanup
       to: END
     - from: rollback

@@ -46,7 +46,7 @@ from test.tools.trace_runner import (
 DEFAULT_TIMEOUT_SECONDS = 5.0
 DEFAULT_MAX_VALUES = 100
 _RUNNER = Path(__file__).with_name("trace_runner.py")
-# Вызовы в заголовке определения (декоратор, значение по умолчанию, базовый класс)
+# Вызовы в заголовке определения (декоратор, значение по умолчанию, родительский класс)
 # выполняются при определении, генератор их не трассирует.
 _DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 

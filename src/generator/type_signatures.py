@@ -389,7 +389,7 @@ class _TypeSignatureBuilder:
         return arguments
 
     def _check_cpp_bases(self, owner: Type) -> None:
-        """Проверить единственность базовых подобъектов и конечных переопределений."""
+        """Проверить единственность экземпляров родительских классов и конечных переопределений."""
         ancestors = owner.with_ancestors()
         virtual: dict[Type, bool] = {}
         for derived in ancestors:
@@ -404,7 +404,7 @@ class _TypeSignatureBuilder:
                 is_virtual = isinstance(spec, dict) and bool(spec.get("is_virtual"))
                 if base in virtual and not (virtual[base] and is_virtual):
                     self.registry.rejection_reasons.append(
-                        f"у типа {owner.name} несколько подобъектов {base.name}"
+                        f"объект типа {owner.name} содержит несколько экземпляров родительского класса {base.name}"
                     )
                     return
                 virtual[base] = is_virtual

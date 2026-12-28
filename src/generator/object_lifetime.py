@@ -11,7 +11,7 @@ from src.types import LifetimeInvocation, Node
 
 
 def _call_label(code: CodeManager, declaration: Node, step: LifetimeInvocation) -> str:
-    """Различить вызовы одного тела для базы и полей, в том числе на одной строке."""
+    """Различить вызовы одного тела для родительского класса и полей на одной строке."""
     destructor = step["operation"] == "DESTROY"
     name = code.procedure_name(declaration) or ""
     parts = []
@@ -55,7 +55,7 @@ def add_lifetime_actions(registry: SituationRegistry) -> None:
     initializers = report["constructor_initializers"]
     finalizers = report["destructor_finalizers"]
     bases = {key for key, node in nodes.items() if node["type"] == "inheritance_specifier"}
-    # Вызов виртуальной базы принадлежит только самому производному классу.
+    # Вызовы для виртуального родительского класса учитываем только у самого производного класса.
     base_bodies = {
         bodies[resolved]
         for index in (initializers, finalizers)
@@ -67,7 +67,7 @@ def add_lifetime_actions(registry: SituationRegistry) -> None:
     }
 
     def calls(steps: Iterable[LifetimeInvocation], owner: int | None = None) -> list[LifetimeInvocation]:
-        """Пропустить отсутствующее тело, сохранив вызовы подобъектов в порядке MT."""
+        """Пропустить вызовы без тел, сохранив порядок вызовов для родительских классов и полей из MT."""
         result = []
         for step in steps:
             if step["virtual_base"] and owner in base_bodies:

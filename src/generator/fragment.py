@@ -110,7 +110,10 @@ def fragment_rejections(
                     s.procedure_body is enclosing and s.owner and len(s.owner.parents) > 1
                     for s in registry.call_signatures.values()
                 ):
-                    reasons.append(f"{_at(code, call.ast_id)}явный вызов предка при нескольких базах не поддерживается")
+                    reasons.append(
+                        f"{_at(code, call.ast_id)}явный вызов метода предка при нескольких родительских классах "
+                        "не поддерживается"
+                    )
             rejection = _reference_rejection(registry, call)
             if rejection:
                 reasons.append(f"{_at(code, call.ast_id)}вызов {call.name}: {rejection}")

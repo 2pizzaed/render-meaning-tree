@@ -246,14 +246,14 @@ SITUATIONS = [
         _CPP_VIRTUAL + "struct C : A {}; struct D : B, C {};\n"
         "D d; B& b = d; C& c = d; A& x = b; A& y = c; x.f(); y.f();",
         ["B.f()", "A.f()"],
-        "несколько подобъектов",
+        "несколько экземпляров родительского класса A",
     ),
     _case(
         "mixed_diamond-cpp",
         "c++",
         _CPP_VIRTUAL + "struct C : virtual A {}; struct D : B, C {}; D d; C& c = d; A& a = c; a.f();",
         ["A.f()"],
-        "несколько подобъектов",
+        "несколько экземпляров родительского класса A",
     ),
     _case(
         "resolved_overrides_diamond-cpp",
@@ -274,7 +274,7 @@ SITUATIONS = [
         "struct A { int f() {return 1;} }; struct B {}; "
         "struct D : A, B { int g() {return A::f();} }; D d; d.g();",
         ["D.g()", "A.f()"],
-        "при нескольких базах",
+        "при нескольких родительских классах",
     ),
     _case(
         "ambiguous_diamond-cpp",

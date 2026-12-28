@@ -99,7 +99,7 @@ def add_lifetime_actions(registry: SituationRegistry) -> None:
         registry.add(result)
         return result
 
-    def link(parent: Construct, role: str, child: Construct) -> None:
+    def link(parent: Construct, role: str, child: Construct) -> Action:
         """Связать действие с конструктом и отложить прерывание на время очистки."""
         rule = parent.rule.action_declaration_by_role(role)
         assert rule is not None
@@ -107,6 +107,7 @@ def add_lifetime_actions(registry: SituationRegistry) -> None:
         if role == "cleanup":
             action.effects = EffectDeclaration(interruption_stack=InterruptionStackAction.PUSH)
         registry.add(action)
+        return action
 
     def move(action: Action, parent: Construct, role: str) -> None:
         """Перенести действие вместе с раскрываемым конструктом в остаток области."""
@@ -190,6 +191,7 @@ def add_lifetime_actions(registry: SituationRegistry) -> None:
             path = path.parent
         return None
 
+    initializer_actions: dict[int, list[Action]] = {}
     sites = {
         key: obj["constructors"]
         for key, obj in report["objects"].items()
@@ -212,6 +214,13 @@ def add_lifetime_actions(registry: SituationRegistry) -> None:
         owner = obj["construction"].get("type_id", -1) if obj else -1
         earlier = group.action_by_role("content")
         initialize(group, steps, key, owner)
+        if can_throw and obj and obj["storage"] == "AUTOMATIC":
+            # Вызовы в аргументах должны остаться перед конструктором своего объекта.
+            initializer_actions[key] = [
+                a
+                for a in earlier
+                if a.ast_id is not None and (arg := code.ast.get_path(a.ast_id)) and arg.has_parent(key)
+            ] + group.action_by_role("content")[len(earlier) :]
         # В new A().f() конструктор идёт после своих аргументов, но перед f().
         path = code.ast.get_path(key)
         if earlier and path:
@@ -224,29 +233,53 @@ def add_lifetime_actions(registry: SituationRegistry) -> None:
                         item.registration_order = order
                     break
 
-    # Вход в остаток блока возможен только после успешного объявления.
+    # Вход в остаток блока возможен только после успешной инициализации объекта.
     # Начинаем с последнего объекта: его область станет вложенной в предыдущую.
     for scope_id, object_ids in report["scope_destructors"].items():
         block = registry.get_construct_for(scope_id)
         if not block:
             continue
+        loop = block.rule.kind.structure is StructureType.LOOP
+        entry_by_declaration: dict[int, Action] = {}
         for key in object_ids:
             steps = calls(report["objects"][key]["destructors"])
             if not steps:
                 continue
-            start = statement(key)
-            if start is None or start.parent is not block:
+            declaration = statement(key)
+            if declaration is None or declaration.ast_id is None:
                 continue
-            if block.rule.kind.structure is StructureType.LOOP:
+            start = entry_by_declaration.get(declaration.ast_id)
+            if start is None and declaration.parent is not block:
+                continue
+            if loop and not can_throw:
                 phase(block, "cleanup", steps, key)
                 continue
-            tail = [
-                a
-                for a in block.actions
-                if a.registration_order > start.registration_order and a.rule.role not in {"BEGIN", "END"}
-            ]
-            scope = construct(block, "lifetime_scope_structure", key, "lifetime_scope", "scope")
-            link(block, "next", scope)
+            split = can_throw and (loop or start is not None)
+            if start is None:
+                start = statement(scope_id) if loop else declaration
+                if start is None:
+                    continue
+            tail = []
+            if not loop:
+                tail = [
+                    a
+                    for a in block.actions
+                    if a.registration_order > start.registration_order and a.rule.role not in {"BEGIN", "END"}
+                ]
+            if split:
+                # Сначала вызовы одного декларатора, затем остальные объекты и сам оператор.
+                group = construct(start.parent, "call_statement_structure", key, "lifetime_calls", "initialize")
+                entry = link(start.parent, start.rule.role, group)
+                entry.registration_order = start.registration_order
+                for action in initializer_actions.get(key, []):
+                    move(action, group, "content")
+                tail.insert(0, start)
+            else:
+                group = block
+                entry = start
+            entry_by_declaration[declaration.ast_id] = entry
+            scope = construct(group, "lifetime_scope_structure", key, "lifetime_scope", "scope")
+            link(group, "content" if split else "next", scope)
             for action in tail:
                 move(action, scope, "item")
             phase(scope, "cleanup", steps, key)

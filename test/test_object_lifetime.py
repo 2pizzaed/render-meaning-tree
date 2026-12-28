@@ -93,21 +93,23 @@ def test_distinct_implicit_calls(tmp_path: Path, statement: str, expected: list[
     ("statement", "expected"),
     [
         ("A x; A y(1);", ["x.A()", "y.A(1)", "x.~A()"]),
-        pytest.param(
-            "A x, y(1);",
-            ["x.A()", "y.A(1)", "x.~A()"],
-            marks=pytest.mark.xfail(strict=True, reason="Lifetime starts after the entire declaration"),
-        ),
-        pytest.param(
-            "for (A y(1); ; ) { break; }",
-            ["y.A(1)"],
-            marks=pytest.mark.xfail(strict=True, reason="Loop cleanup is active before initialization"),
+        ("A x, y(1);", ["x.A()", "y.A(1)", "x.~A()"]),
+        ("A x, y, z(1);", ["x.A()", "y.A()", "z.A(1)", "y.~A()", "x.~A()"]),
+        ("for (A y(1); ; ) { break; }", ["y.A(1)"]),
+        ("for (A x, y(1); ; ) { break; }", ["x.A()", "y.A(1)", "x.~A()"]),
+        ("A x, y(f());", ["x.A()", "f()", "x.~A()"]),
+        ("for (A x, y(f()); ; ) { break; }", ["x.A()", "f()", "x.~A()"]),
+        ("for (A x; ; ) { A y(1); }", ["x.A()", "y.A(1)", "x.~A()"]),
+        ("for (A x, y; ; ) { break; } A z;", ["x.A()", "y.A()", "y.~A()", "x.~A()", "z.A()", "z.~A()"]),
+        (
+            "int i=0; for (A x; i < 2; i++) { A a; continue; }",
+            ["x.A()", "a.A()", "a.~A()", "a.A()", "a.~A()", "x.~A()"],
         ),
     ],
 )
 def test_throw_during_local_initialization(tmp_path: Path, statement: str, expected: list[str]) -> None:
     code = (
-        "struct A { A() {} A(int n) { throw 1; } ~A() {} }; "
+        "struct A { A() {} A(int n) { throw 1; } ~A() {} }; int f() { throw 1; } "
         f"int main() {{ try {{ {statement} }} catch (int e) {{ int caught = 1; }} }}"
     )
     registry = code_snippet_to_registry(code, language="c++", mode="full")

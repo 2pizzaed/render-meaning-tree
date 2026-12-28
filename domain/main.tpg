@@ -811,6 +811,57 @@ fragment autoPassedRefinement() {
     conclude: null;
 }
 
+// Первое действие группы (например, уничтожения) не является первым действием внешнего блока.
+lambda unwrapConstruct(node: ConcreteConstruct, previous: ConcreteAction) =
+    not node.is_wrapper or previous->derivedFrom.role == "BEGIN" and previous->belongsTo == node ? node :
+    find ConcreteConstruct outer {
+        node=>hasAncestor($outer) and not $outer.is_wrapper and
+        not forAny ConcreteConstruct inner {
+            node=>hasAncestor($inner) and $inner=>hasAncestor($outer) and not $inner.is_wrapper
+        }
+    };
+
+// У входа в обёртку берём предшественника в родительской последовательности.
+lambda unwrapPrevious(prev: ConcreteAction, t: TraceAct) =
+    prev->belongsTo.is_wrapper and prev->derivedFrom.role == "BEGIN" and
+    t->hasAction == prev and t=>unfoldedFrom() and t->unfoldedFrom=>directlyAfterOf() and
+    t->unfoldedFrom->derivedFrom.role != "cleanup" and t->unfoldedFrom->derivedFrom.role != "rollback" and
+    t=>directlyAfterOf() and t->directlyAfterOf=>directlyAfterOf() and
+    t->directlyAfterOf->directlyAfterOf->hasAction == t->unfoldedFrom->directlyAfterOf
+        ? t->unfoldedFrom->directlyAfterOf : prev;
+
+fragment explainActionOrder(C: ConcreteConstruct, Dp: ConcreteAction) {
+    // Перед выбранным действием только невидимое студенту начало конструкции: оно первое.
+    ask (Dp->derivedFrom.role == "BEGIN" and not Dp->derivedFrom.is_opaque) out false else {
+        conclude: correct [
+            skill = "actions_in_order" ;
+            RU.explanation = "Выполнение ${A}[case='р'] возможно сейчас, так как это первое действие в ${C}[case='п']." ;
+            EN.explanation = "The ${A} can be executed now because it is the first action in the ${C}." ;
+        ];
+    };
+    conclude: correct [
+        skill = "actions_in_order" ;
+        RU.explanation = "Выполнение ${A}[case='р'] возможно сейчас, так как в ${C}[case='п'] за ${Dp}[case='т'] по порядку следует именно это действие." ;
+        EN.explanation = "The ${A} can be executed now because in the ${C} it is the action that comes next after the ${Dp}." ;
+    ];
+}
+
+fragment skippedActions(C: ConcreteConstruct, Dp: ConcreteAction) {
+    conclude: error [
+        skill = "actions_in_order" ;
+        RU.explanation = "Действия внутри ${C}[case='р'] выполняются по порядку. Между ${Dp}[case='т'] и выбранным действием есть ещё не выполненные действия, поэтому ${A} сейчас не выполняется." ;
+        EN.explanation = "Actions inside the ${C} are executed in order. There are actions between the ${Dp} and the selected action that have not been executed yet, so the ${A} is not executed now." ;
+    ];
+}
+
+fragment noTransition(C: ConcreteConstruct, Dp: ConcreteAction) {
+    conclude: error [
+        skill = "actions_in_order" ;
+        RU.explanation = "В ${C}[case='п'] после ${Dp}[case='р'] не предусмотрен переход к выбранному действию, поэтому ${A} сейчас не выполняется." ;
+        EN.explanation = "In the ${C}, there is no transition from the ${Dp} to the selected action, so the ${A} is not executed now." ;
+    ];
+}
+
 // Шаги 5.1-5.2.3: найти роли обоих действий и проверить один уровень иерархии.
 fragment checkLevel(C: ConcreteConstruct) {
     // 5.1.1: найти роль выбранного действия на этом уровне.
@@ -994,17 +1045,13 @@ fragment checkLevel(C: ConcreteConstruct) {
                             EN.explanation = "After the ${Dp}, the execution of the ${C} ends, so the ${A} will not be executed." ;
                         ];
                     };
-                    conclude: error [
-                        skill = "actions_in_order" ;
-                        RU.explanation = "Действия внутри ${C}[case='р'] выполняются по порядку. Между ${Dp}[case='т'] и выбранным действием есть ещё не выполненные действия, поэтому ${A} сейчас не выполняется." ;
-                        EN.explanation = "Actions inside the ${C} are executed in order. There are actions between the ${Dp} and the selected action that have not been executed yet, so the ${A} is not executed now." ;
-                    ];
+                    var Previous: ConcreteAction = unwrapPrevious(Dp, P);
+                    var Context: ConcreteConstruct = unwrapConstruct(C, Previous);
+                    `fragment`:skippedActions(Context, Previous);
                 };
-                conclude: error [
-                    skill = "actions_in_order" ;
-                    RU.explanation = "В ${C}[case='п'] после ${Dp}[case='р'] не предусмотрен переход к выбранному действию, поэтому ${A} сейчас не выполняется." ;
-                    EN.explanation = "In the ${C}, there is no transition from the ${Dp} to the selected action, so the ${A} is not executed now." ;
-                ];
+                var Previous: ConcreteAction = unwrapPrevious(Dp, P);
+                var Context: ConcreteConstruct = unwrapConstruct(C, Previous);
+                `fragment`:noTransition(Context, Previous);
             };
 
             // 5.2.2.3: соблюдён порядок в цепочке однотипных действий — выбрано ближайшее.
@@ -1040,11 +1087,9 @@ fragment checkLevel(C: ConcreteConstruct) {
                         EN.explanation = "In the ${C}, conditions are checked in order up to the first true one. Since there are unchecked conditions between the ${Dp} and this action, the ${A} is not executed now." ;
                     ];
                 };
-                conclude: error [
-                    skill = "actions_in_order" ;
-                    RU.explanation = "Действия внутри ${C}[case='р'] выполняются по порядку. Между ${Dp}[case='т'] и выбранным действием есть ещё не выполненные действия, поэтому ${A} сейчас не выполняется." ;
-                    EN.explanation = "Actions inside the ${C} are executed in order. There are actions between the ${Dp} and the selected action that have not been executed yet, so the ${A} is not executed now." ;
-                ];
+                var Previous: ConcreteAction = unwrapPrevious(Dp, P);
+                var Context: ConcreteConstruct = unwrapConstruct(C, Previous);
+                `fragment`:skippedActions(Context, Previous);
             };
 
             // 5.2.2.4: учтён режим прерывания — есть допускающий его переход.
@@ -1203,19 +1248,9 @@ fragment checkLevel(C: ConcreteConstruct) {
                     EN.explanation = "The condition's value determines how execution continues. The current value of the ${Dp} selects the chosen continuation." ;
                 ];
             };
-            // Перед выбранным действием только невидимое студенту начало конструкции: оно первое.
-            ask (Dp->derivedFrom.role == "BEGIN" and not Dp->derivedFrom.is_opaque) out false else {
-                conclude: correct [
-                    skill = "actions_in_order" ;
-                    RU.explanation = "Выполнение ${A}[case='р'] возможно сейчас, так как это первое действие в ${C}[case='п']." ;
-                    EN.explanation = "The ${A} can be executed now because it is the first action in the ${C}." ;
-                ];
-            };
-            conclude: correct [
-                skill = "actions_in_order" ;
-                RU.explanation = "Выполнение ${A}[case='р'] возможно сейчас, так как в ${C}[case='п'] за ${Dp}[case='т'] по порядку следует именно это действие." ;
-                EN.explanation = "The ${A} can be executed now because in the ${C} it is the action that comes next after the ${Dp}." ;
-            ];
+            var Previous: ConcreteAction = unwrapPrevious(Dp, P);
+            var Context: ConcreteConstruct = unwrapConstruct(C, Previous);
+            `fragment`:explainActionOrder(Context, Previous);
         };
         dpConstructFinished -> {
             // 5.2.3: предыдущая конструкция — раскрытая предыдущей ролью — должна быть завершена.

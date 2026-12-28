@@ -395,10 +395,13 @@ def test_cpp_procedure_names_include_kind_identifier_and_lines() -> None:
         "struct A { A() {} ~A() {} int f() {return 2;} };", language="c++", mode="full"
     )
     _, loqi = registry_to_loqi(registry)
-    for kind, ru, name in (
-        ("method", "метода", "f"),
-        ("constructor", "конструктора", "A"),
-        ("destructor", "деструктора", "A"),
+    for kind, en, ru, name, cases, pronoun in (
+        ("method", "method body", "тело метода", "f", _BODY_CASES, "it"),
+        (
+            "constructor", "constructor", "конструктор", "A",
+            "конструктор|конструктора|конструктору|конструктор|конструктором|конструкторе", "he",
+        ),
+        ("destructor", "destructor body", "тело деструктора", "A", _BODY_CASES, "it"),
     ):
         match = re.search(
             rf"^obj (construct_{kind}_def_structure_ast\d+) : CallableUnitConstruct \{{"
@@ -408,10 +411,10 @@ def test_cpp_procedure_names_include_kind_identifier_and_lines() -> None:
         assert match is not None
         lines = f"{match[2]}-{match[3]}"
         assert _object_metadata(loqi, match[1]) == {
-            "EN.localizedName": f"{kind} body {_ID % name} on lines {lines}",
-            "RU.localizedName": f"тело {ru} {_ID % name} на строках {lines}",
-            "RU.localizedNameCases": _BODY_CASES,
-            "pronoun": "it",
+            "EN.localizedName": f"{en} {_ID % name} on lines {lines}",
+            "RU.localizedName": f"{ru} {_ID % name} на строках {lines}",
+            "RU.localizedNameCases": cases,
+            "pronoun": pronoun,
         }
 
 

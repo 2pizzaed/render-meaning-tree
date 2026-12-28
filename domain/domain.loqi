@@ -472,6 +472,7 @@ class SemanticValue {
 ]
 
 class ConcreteConstruct : ASTEntity {
+    obj prop is_wrapper: bool ;
     rel hasActions(ConcreteAction) : {1 -> *};
 
     rel derivedFrom(ConstructSpec): {* -> 1};

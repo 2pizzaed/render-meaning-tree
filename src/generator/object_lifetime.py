@@ -95,7 +95,7 @@ def add_lifetime_actions(registry: SituationRegistry) -> None:
         key = next_id
         next_id += 1
         code.lifetime_nodes[key] = Node(id=key, type=kind, source_node_id=source, label=label)
-        result = Construct(parent, key, rules[rule], registry)
+        result = Construct(parent, key, rules[rule], registry, is_wrapper=kind in {"lifetime_scope", "lifetime_calls"})
         registry.add(result)
         return result
 
@@ -104,7 +104,7 @@ def add_lifetime_actions(registry: SituationRegistry) -> None:
         rule = parent.rule.action_declaration_by_role(role)
         assert rule is not None
         action = Action(child.ast_id, [], rule, parent, registry)
-        if role == "cleanup":
+        if role in {"cleanup", "rollback"}:
             action.effects = EffectDeclaration(interruption_stack=InterruptionStackAction.PUSH)
         registry.add(action)
         return action
@@ -118,7 +118,7 @@ def add_lifetime_actions(registry: SituationRegistry) -> None:
         action.parent = parent
         action.rule = rule
 
-    def append_call(parent: Construct, step: LifetimeInvocation, anchor: int) -> None:
+    def append_call(parent: Construct, step: LifetimeInvocation, anchor: int, role: str = "content") -> None:
         """Дать вызову те же роли, что у обычной функции с телом."""
         resolved = step.get("resolved_declaration_id")
         assert resolved is not None
@@ -130,7 +130,7 @@ def add_lifetime_actions(registry: SituationRegistry) -> None:
         call = construct(parent, "func_call_structure", source, kind, label)
         call.ast_node["resolved_declaration_id"] = resolved
         call.ast_node["arguments"] = [nodes[arg] for arg in step["arguments"]]
-        link(parent, "content", call)
+        link(parent, role, call)
         link(call, "func", call)
 
     def phase(parent: Construct, role: str, steps: list[LifetimeInvocation], anchor: int) -> None:
@@ -156,18 +156,18 @@ def add_lifetime_actions(registry: SituationRegistry) -> None:
             group = construct(parent, "call_statement_structure", anchor, "lifetime_calls", "initialize")
             link(parent, "initialize", group)
         for index, step in enumerate(steps):
-            append_call(group, step, anchor)
+            role = "initializer" if group.rule.name == "lifetime_scope_structure" else "content"
+            append_call(group, step, anchor, role)
             path = step["object_path"] if body else step["object_path"][1:]
             destroy = rollback.get(tuple(path))
             if destroy is None or (not body and index == len(steps) - 1):
                 continue
-            container = parent if body and group.rule.name == "call_statement_structure" else group
-            guard = construct(container, "initialization_scope_structure", anchor, "lifetime_scope", "scope")
-            link(container, "func_body" if container is parent and body else "content", guard)
+            guard = construct(group, "lifetime_scope_structure", anchor, "lifetime_scope", "scope")
+            link(group, role, guard)
             phase(guard, "rollback", [destroy], anchor)
             group = guard
-        if body and group.rule.name == "initialization_scope_structure":
-            move(body, group, "func_body")
+        if body and group.rule.name == "lifetime_scope_structure":
+            move(body, group, "nested_body")
 
     initializer_sources = set()
     for owner, before in initializers.items():
@@ -186,7 +186,7 @@ def add_lifetime_actions(registry: SituationRegistry) -> None:
         path = code.ast.get_path(source)
         while path:
             for action in registry.get_actions_for(path.id):
-                if action.rule.role not in {"BEGIN", "END", "content", "func", "receiver"}:
+                if action.rule.role not in {"BEGIN", "END", "content", "initializer", "func", "receiver"}:
                     return action
             path = path.parent
         return None

@@ -660,59 +660,56 @@ block_structure:
       to: next       # переход к следующему элементу
       to_when_absent: END
 
-# От успешного создания объекта до выхода из области видимости.
+# Локальный объект уничтожается при выходе из области видимости.
+# Если создание объекта прервано исключением, уничтожаются уже созданные поля и базовые части объекта.
 lifetime_scope_structure:
   kind: statement.compound
   ast_node: __lifetime_scope__
+  metadata:
+    locale_trace_name: lifetime_scope
+    locale_pronoun: she
   implicit_end_action: cleanup
   actions:
+    - role: initializer
+      opaque: false
+      generalization: part
+    - role: nested_body
+      kind: compound
+      opaque: false
+      generalization: part
+      metadata: &constructor_body
+        locale_trace_name: constructor_body
+        locale_pronoun: it
+        identifier: true
     - role: item
+      generalization: part
     - *cleanup_action
+    - <<: *cleanup_action
+      role: rollback
   transitions:
-    - from: BEGIN
-      to: item
-      to_when_absent: END
+    - &lifetime_sequence
+      from: BEGIN
+      to: initializer
+      to_when_absent: [nested_body, item, END]
+    - <<: *lifetime_sequence
+      from: initializer
+    - from: nested_body
+      to: END
     - from: item
       to: item
       to_when_absent: END
-    - from: cleanup
-      to: END
-
-# Созданный подобъект уничтожается только при исключении из оставшейся инициализации.
-initialization_scope_structure:
-  kind: statement.compound
-  ast_node: __initialization_scope__
-  actions:
-    - role: content
-      opaque: false
-      generalization: part
-    - role: func_body
-      kind: compound
-      generalization: part
-    - role: rollback
-      opaque: false
-  transitions:
-    - from: BEGIN
-      to: content
-      to_when_absent: func_body
-    - from: content
-      to: content
-      to_when_absent: [func_body, END]
-    - from: func_body
-      to: END
-    - &failed_initialization
+    - &lifetime_exception
       from: BEGIN
       to: rollback
+      to_when_absent: cleanup
       constraints:
         interruption_mode: exception
-      effects:
-        - interruption_stack: push
-    - <<: *failed_initialization
+    - <<: *lifetime_exception
       from: part
+    - from: cleanup
+      to: END
     - from: rollback
       to: END
-      effects:
-        - interruption_stack: pop
 
 # --------------------------------
 # Определения процедур
@@ -753,9 +750,10 @@ constructor_def_structure:
   <<: *procedure_definition
   kind: constructor.compound
   ast_node: object_constructor_definition
-  metadata: &constructor_body
-    <<: *function_body
-    locale_trace_name: constructor_body
+  metadata:
+    locale_trace_name: constructor
+    locale_pronoun: he
+    identifier: true
   actions:
     - role: initialize
       kind: optional
@@ -768,6 +766,7 @@ constructor_def_structure:
       to_when_absent: func_body
     - from: initialize
       to: func_body
+      to_when_absent: END
     - from: func_body
       to: END
 

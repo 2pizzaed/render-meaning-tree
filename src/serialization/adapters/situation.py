@@ -159,7 +159,7 @@ class ConstructAdapter:
             relationships.append(ctx.relationship("hasParent", obj.parent))
 
         return LoqiObjectSpec(
-            properties=_ast_properties(obj, ctx),
+            properties=(*_ast_properties(obj, ctx), ctx.property("is_wrapper", obj.is_wrapper)),
             relationship_links=tuple(relationships),
         )
 

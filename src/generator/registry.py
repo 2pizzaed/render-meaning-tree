@@ -226,13 +226,14 @@ class SituationRegistry(PipelineRegistry):
         if action.rule.role == "BEGIN":
             return (0, self.action_order(action))
         if action.rule.role == "END":
-            return (3, self.action_order(action))
+            return (4, self.action_order(action))
         if action.rule.role == "initialize":
             return (1, -1)
-        if action.rule.role == "func_body" and action.parent.rule.name == "initialization_scope_structure":
-            return (1, self._next_action_order)
-        if action.rule.role == action.parent.rule.implicit_end_action or action.rule.role == "rollback":
+        # Инициализаторы регистрируются позже тела конструктора, но выполняются до него.
+        if action.rule.role == "nested_body":
             return (2, self.action_order(action))
+        if action.rule.role == action.parent.rule.implicit_end_action or action.rule.role == "rollback":
+            return (3, self.action_order(action))
         return (1, self.action_order(action))
 
     def _used_rules(self, actions: list[Action]) -> list[ConstructDeclaration]:

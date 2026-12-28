@@ -13,6 +13,7 @@ from src.helpers.tpg.reasoning import (
     solve_graph_full_reasoning,
 )
 from src.types import SupportedProgrammingLanguage
+from test.playground.app import serialize_reasoning_result
 
 
 @pytest.mark.parametrize(
@@ -42,6 +43,14 @@ from src.types import SupportedProgrammingLanguage
         (
             "struct A{ A(){} ~A(){} }; struct C { A a; C(){ throw 1; } ~C(){} }; int main(){ try{C c;}catch(int e){ int y = 2; } }",
             ["C", "A", "~A"],
+        ),
+        (
+            "struct A { A(){} ~A(){} }; struct B { B(){} }; struct C { A a; B b; C(){} ~C(){} }; int main(){ try { C c; throw 1; } catch(int e){ int y = 2; } }",
+            ["C", "A", "B", "~C", "~A"],
+        ),
+        (
+            "struct A { A(){} ~A(){} }; struct X { X(){} ~X(){} }; struct C { A a; C(){ throw 1; } ~C(){} }; int main(){ try { X x; C c; } catch(int e){ int y = 2; } }",
+            ["X", "C", "A", "~A", "~X"],
         ),
         ("struct A { A() {} ~A() {} }; int main() { for(A x; ; ) { A a; break; } }", ["A", "A", "~A", "~A"]),
         ("struct A { A() {} ~A() {} }; int main() { A x; A y; }", ["A", "A", "~A", "~A"]),
@@ -154,6 +163,79 @@ def test_lifetime_buttons_and_hints(tmp_path: Path) -> None:
         )
         assert checked.result.result is True, (step.ast_id, step.rule.role, checked.result.exceptions)
     assert names == ["x.A()", "x.~A()"]
+
+
+def test_wrapper_flag_distinguishes_call_groups_from_source_statements() -> None:
+    registry = code_snippet_to_registry(
+        "struct A { A(){} ~A(){} }; void foo() {} int main(){ A x; foo(); }", language="c++", mode="full"
+    )
+    groups = [c for c in registry.constructs.values() if c.rule.name == "call_statement_structure"]
+    assert {(c.ast_node["type"], c.is_wrapper) for c in groups} == {
+        ("expression_statement", False),
+        ("lifetime_calls", True),
+    }
+
+
+@pytest.mark.parametrize(
+    ("code", "target", "previous", "ru", "en"),
+    [
+        ("int main(){ A x; A y; return 0; }", "return 0;", "A y;", "в теле функции", "in the function body"),
+        ("int main(){ for(A x; ; ) { A a; break; } }", "break;", "A a;", "в блоке кода", "in the code block"),
+        ("int main(){ A x; A y; }", "y.~A()", None, "в уничтожении объектов", "in the object destruction"),
+        (
+            "struct C { A a; C(){ throw 1; } }; int main(){ try { C c; } catch(int e) {} }",
+            "a.~A()",
+            None,
+            "в уничтожении объектов при исключении",
+            "in the object destruction on exception",
+        ),
+        (
+            "struct B { B(){} }; struct C { A a; B b; C(){} }; int main(){ C c; throw 1; }",
+            "b.B()",
+            "a.A()",
+            "в конструкторе",
+            "in the constructor",
+        ),
+    ],
+)
+def test_lifetime_order_explanations(
+    tmp_path: Path, code: str, target: str, previous: str | None, ru: str, en: str
+) -> None:
+    registry = code_snippet_to_registry("struct A { A(){} ~A(){} }; " + code, language="c++", mode="full")
+    buttons = extract_buttons_from_context(prepare_html_context(registry.code))
+    actions = [resolve_button_action(registry, b) for b in buttons]
+    nested = registry.find_actions(role="nested_body")
+    check_body = False
+    for _ in range(25):
+        before = registry.clone()
+        step = find_graph_next_correct_action(tmp_path, registry, model_dir="domain", tag="cpp").action
+        assert step is not None
+        if step.rule.role == "END" or step.ast_id is None:
+            continue
+        if check_body and step.ast_id != nested[0].ast_id:
+            continue
+        if not check_body and registry.code.code_piece(step.ast_id) != target:
+            continue
+        assert sum(a is step for a in actions) == 1
+        chosen = before.require_action(ast_id=step.ast_id, role=step.rule.role)
+        checked = check_graph_stepwise_reasoning(
+            tmp_path, before, [TraceStep(chosen)], model_dir="domain", tag="cpp", json_trace=True
+        )
+        assert checked.result.result is True and not checked.result.exceptions
+        texts = serialize_reasoning_result(checked.result, "c++")["localizedExplanations"]
+        assert isinstance(texts, dict)
+        if check_body:
+            assert step.rule.role == "BEGIN"
+            assert "тела конструктора" in str(texts["RU"]) and "constructor body" in str(texts["EN"])
+            return
+        assert ru in str(texts["RU"]) and en in str(texts["EN"])
+        if previous:
+            assert previous in str(texts["RU"]) and previous in str(texts["EN"])
+        if target != "b.B()":
+            return
+        assert len(nested) == 1
+        check_body = True
+    pytest.fail(f"Не достигнуто действие {target} или вход в тело конструктора")
 
 
 @pytest.mark.parametrize("decl", ["A(); ~A();", "A() = default; ~A() = default;", ""])

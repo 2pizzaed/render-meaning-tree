@@ -269,6 +269,9 @@ class NamingContext:
 
     def node_type_metadata(self, ast_id: int | None) -> NameMetadata | None:
         node = self.node(ast_id)
+        if node is not None and node["type"] == "lifetime_calls":
+            phase = node["label"]
+            return NameMetadata(f"lifetime_{phase}", "she" if phase == "initialize" else "it")
         naming = ast_node_namings().get(str(node.get("type"))) if node is not None else None
         return naming.metadata if naming is not None else None
 

@@ -257,6 +257,7 @@ class Construct:
     ast_id: int
     rule: ConstructDeclaration
     owner: SituationContext
+    is_wrapper: bool = False
 
     def __post_init__(self):
         self.begin_action()

@@ -13,12 +13,14 @@ usage() {
 Usage:
   ./rpc_server.sh build
   ./rpc_server.sh start [--build] [port]
+  ./rpc_server.sh run
   ./rpc_server.sh stop
   ./rpc_server.sh status
 
 Commands:
   build         Build the toolchain server (`mvn -DskipTests package`) without launching it.
   start         Build (optional) and launch the RPC server as a background daemon.
+  run           Run the RPC server in the foreground for a workspace task.
   stop          Stop the running daemon (using the PID saved in .rpc_pid).
   status        Check whether the daemon is running or listening on the configured port.
   -h, --help    Show this help.
@@ -244,10 +246,14 @@ cmd_start() {
 
   export DOTENV_PATH="${server_path}/.env"
 
-  echo "==> Starting toolchain server (daemon)"
+  echo "==> Starting toolchain server"
   echo "    jar:  ${jar}"
   echo "    bind: ${HOST}:${port}"
   echo "    log:  ${LOG_FILE}"
+
+  if [[ "${command}" == "run" ]]; then
+    exec java -jar "${jar}" "${port}" > "${LOG_FILE}" 2>&1
+  fi
 
   nohup java -jar "${jar}" "${port}" > "${LOG_FILE}" 2>&1 &
   local pid=$!
@@ -307,7 +313,7 @@ shift
 
 case "${command}" in
   build)   cmd_build ;;
-  start)   cmd_start "$@" ;;
+  start|run) cmd_start "$@" ;;
   stop)    cmd_stop ;;
   status)  cmd_status ;;
   -h|--help|help) usage ;;

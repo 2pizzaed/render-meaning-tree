@@ -76,6 +76,7 @@ Python-часть вызывает Java-инструменты (Meaning Tree, tp
 ```bash
 ./rpc_server.sh build            # собрать сервер (mvn package)
 ./rpc_server.sh start [--build]  # запустить в фоне, лог — .rpc_server.log
+./rpc_server.sh run              # запустить в переднем плане, например из задачи VS Code
 ./rpc_server.sh status
 ./rpc_server.sh stop
 ```
